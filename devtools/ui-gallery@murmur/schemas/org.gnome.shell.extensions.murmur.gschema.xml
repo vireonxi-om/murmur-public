@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FALLBACK COPY for the ui-gallery only (docs/INTERFACES.md §5). run.sh replaces it with
+     extension/murmur@local/schemas/*.gschema.xml (owned by ext-core) when that file exists. -->
+<schemalist>
+  <schema id="org.gnome.shell.extensions.murmur" path="/org/gnome/shell/extensions/murmur/">
+    <key name="dictate-key" type="s"><default>'XF86Launch5'</default></key>
+    <key name="command-key" type="s"><default>'XF86Launch6'</default></key>
+    <key name="arm-delay-ms" type="i"><default>300</default></key>
+    <key name="hold-threshold-ms" type="i"><default>1000</default></key>
+    <key name="polish-mode" type="s"><default>'smart'</default></key>
+    <key name="sounds" type="b"><default>true</default></key>
+    <key name="restore-clipboard" type="b"><default>true</default></key>
+    <key name="paused" type="b"><default>false</default></key>
+  </schema>
+</schemalist>

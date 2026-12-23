@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stand-in for gnome-extensions: logs the call (the installers must not use it).
+printf 'gnome-extensions %s\n' "$*" >>"$STUB_LOG"

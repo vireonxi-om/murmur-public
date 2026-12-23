@@ -1,0 +1,12 @@
+Marian
+Alex
+Azure
+GNOME
+PipeWire
+Kubernetes
+Claude
+Codex
+Ubuntu
+MAI
+gpt-live-transcribe
+Murmur

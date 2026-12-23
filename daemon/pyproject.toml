@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "murmur"
+dynamic = ["version"]
+description = "murmurd: push-to-talk AI dictation daemon (D-Bus io.murmur.Daemon) for the Murmur GNOME Shell extension"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "websockets>=15",
+    "httpx[http2]>=0.28",
+    "dbus-fast>=2.40",
+    "numpy>=2",
+]
+# GStreamer (Gst 1.0 typelib + pipewiresrc) and PyGObject come from the system:
+# create the venv with --system-site-packages.
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+murmurd = "murmur.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "murmur.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["murmur*"]
+
+[tool.setuptools.package-data]
+murmur = ["prompts/*.txt"]
+
+[tool.pytest.ini_options]
+# Run under a private session bus:  dbus-run-session -- ../.venv/bin/python -m pytest
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+addopts = ["-p", "no:cacheprovider"]      # no .pytest_cache/ in the repo
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore:GLib.unix_signal_add_full is deprecated"]
+markers = [
+    "dbus: needs a session bus (run the suite under dbus-run-session)",
+    "realmic: opens the real microphone (opt-in: MURMUR_TEST_REAL_MIC=1)",
+    "azure: talks to the real Azure deployments (opt-in: MURMUR_TEST_AZURE=1)",
+]

@@ -1,0 +1,8 @@
+{
+  "uuid": "murmur@local",
+  "name": "Murmur",
+  "description": "Hold the rear mouse button to dictate or the front button to give a command. Click to paste or copy. If you switch tabs or windows while dictating, Murmur copies the full text when you finish. Skip fillers removes common hesitations and sound labels. Murmur streams microphone audio to your speech provider while recording. With Harbor, GPT-Live 1.2 transcribes speech and Astra handles commands. Murmur uses the clipboard to read selected text for commands and paste into apps that require it. After a successful paste it restores your previous clipboard by default.",
+  "shell-version": ["50"],
+  "session-modes": ["user"],
+  "settings-schema": "org.gnome.shell.extensions.murmur"
+}

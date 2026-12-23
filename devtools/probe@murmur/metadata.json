@@ -1,0 +1,7 @@
+{
+  "uuid": "probe@murmur",
+  "name": "Murmur Probe",
+  "description": "Headless-harness probe for Murmur: Clutter event filter on side buttons, virtual input re-injection, St.Clipboard paste/copy/PRIMARY, in-shell screenshots and waveform repaint cost. Runs only when MURMUR_TEST_OUT is set.",
+  "shell-version": ["50"],
+  "version": 1
+}

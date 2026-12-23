@@ -1,0 +1,28 @@
+# Murmur: give the Logitech G203 LIGHTSYNC side buttons their own keys so Murmur can
+# tell "hold" from "click".
+#
+# This mouse's onboard profile ("Default copy", saved in the mouse) makes the side buttons
+# type keyboard shortcuts through the mouse's built-in keyboard interface:
+#   rear side button  -> Left Ctrl + V  (paste)
+#   front side button -> Left Ctrl + C  (copy)
+# GNOME 50 extensions cannot intercept keys that go to app windows, but they can grab
+# unique keys (Meta.Display.grab_accelerator). So, on THIS mouse interface only, we drop
+# the Ctrl and turn V into F14 and C into F15. Murmur grabs F14/F15:
+#   hold rear  (F14) -> dictation          quick click -> paste, as before
+#   hold front (F15) -> AI command mode    quick click -> copy, as before
+# The mouse's memory is not changed (it still does copy/paste on other computers), and the
+# real keyboard is a different device, so its Ctrl, C and V are untouched.
+# While Murmur is not running, the two side buttons do nothing.
+#
+# Matches only "Logitech G203 LIGHTSYNC Gaming Mouse Keyboard" (the mouse's keyboard
+# interface). Scancodes are HID keyboard-page usages: 0x700e0 Left Ctrl, 0x70019 V, 0x70006 C.
+#
+# Install:  sudo install -m 644 packaging/70-murmur-g203.hwdb /etc/udev/hwdb.d/
+#           sudo systemd-hwdb update && sudo udevadm trigger --action=change --subsystem-match=input
+# Undo:     sudo rm /etc/udev/hwdb.d/70-murmur-g203.hwdb
+#           sudo systemd-hwdb update && sudo udevadm trigger --action=change --subsystem-match=input
+
+evdev:name:Logitech G203 LIGHTSYNC Gaming Mouse Keyboard:*
+ KEYBOARD_KEY_700e0=reserved
+ KEYBOARD_KEY_70019=f14
+ KEYBOARD_KEY_70006=f15

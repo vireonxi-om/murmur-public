@@ -1,0 +1,38 @@
+--- a/extension.js	2026-11-20 02:46:06.224843312 +0530
++++ b/extension.js	2026-11-20 03:20:49.333345604 +0530
+@@ -434,10 +434,14 @@
+             this._trigger.abortRecording();
+             lost = true;
+         }
+-        if (lost && wasOnline)
++        if (lost && wasOnline) {
++            // 'offline' becomes the base state first, so the error returns to 'offline' when it
++            // times out (the indicator only learns online/offline from setState).
++            this._setState('offline');
+             this._error(MSG_STOPPED);
+-        else if (!this._uiBusy())
++        } else if (!this._uiBusy()) {
+             this._setState('offline');
++        }
+     }
+ 
+     _isRecording(sid) {
+--- a/indicator.js	2026-11-20 02:39:04.978788809 +0530
++++ b/indicator.js	2026-11-20 03:20:49.333582598 +0530
+@@ -884,6 +884,16 @@
+         const mode = opts.mode === 'command' ? 'command' : opts.mode === 'dictate' ? 'dictate' : this._mode;
+         const now = GLib.get_monotonic_time();
+ 
++        if ((state === 'idle' || state === 'offline') && !opts._auto && HOLD_MS[prev]) {
++            // A base-state change while a result (success/copied/empty/error) is on screen, e.g.
++            // the daemon left the bus right after reporting an error: keep the result visible;
++            // its auto-return lands on the new base state.
++            this._online = state === 'idle';
++            this._syncHeader();
++            this._syncAccessible();
++            return;
++        }
++
+         if (state === prev && mode === this._mode && !opts._auto) {
+             // same state: refresh parameters only (e.g. armed progress at 30 Hz, timer start,
+             // message); header/a11y only when the message changed

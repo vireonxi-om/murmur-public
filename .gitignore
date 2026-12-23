@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+tests/audio/*.wav
+bench/results/*.wav
+bench/audio/_scratch/*.wav
+devtools/runs/
+extension/murmur@local/schemas/gschemas.compiled
+.pytest_cache/
+
+daemon/build/
+daemon/*.egg-info/
+.env

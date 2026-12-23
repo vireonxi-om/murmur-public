@@ -1,0 +1,7 @@
+# Murmur: D-Bus activation file, installed to ~/.local/share/dbus-1/services/.
+# The bus never runs Exec= itself: when something calls io.murmur.Daemon while the daemon is
+# not running, the bus asks systemd to start murmurd.service.
+[D-BUS Service]
+Name=io.murmur.Daemon
+Exec=/bin/false
+SystemdService=murmurd.service

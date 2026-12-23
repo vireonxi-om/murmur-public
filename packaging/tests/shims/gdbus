@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stand-in for gdbus (the installer only asks the session bus to reload): logs the call.
+printf 'gdbus %s\n' "$*" >>"$STUB_LOG"
+echo "()"

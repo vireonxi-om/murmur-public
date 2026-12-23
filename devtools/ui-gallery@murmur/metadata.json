@@ -1,0 +1,7 @@
+{
+  "uuid": "ui-gallery@murmur",
+  "name": "Murmur UI gallery (test only)",
+  "description": "Headless-harness test extension: mounts the REAL extension/murmur@local/indicator.js in the top bar, steps through every state and the menu, animates levels, measures frame cost and saves PNGs. Runs only when MURMUR_TEST_OUT is set; never install it in a real session.",
+  "shell-version": ["50"],
+  "version": 1
+}

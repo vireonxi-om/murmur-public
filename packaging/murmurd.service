@@ -1,0 +1,39 @@
+# Murmur daemon: systemd user unit.
+#
+# install.sh copies this file to ~/.config/systemd/user/murmurd.service and fills in the absolute
+# paths of the daemon's virtualenv (~/.local/share/murmur/venv) and of the folder that holds it
+# (~/.local/share/murmur).
+# The daemon owns io.murmur.Daemon on the session bus. It is also D-Bus activatable
+# (~/.local/share/dbus-1/services/io.murmur.Daemon.service -> SystemdService=murmurd.service).
+#
+#   status:   systemctl --user status murmurd
+#   logs:     journalctl --user -u murmurd -f
+#   restart:  systemctl --user restart murmurd      (after editing ~/.config/murmur/config.toml)
+
+[Unit]
+Description=Murmur push-to-talk dictation daemon
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.murmur.Daemon
+# Run in Murmur's own folder, not your home folder, and with -P: Python never imports modules
+# from the working directory, so a stray ~/json.py or ~/random.py can't run inside the daemon.
+WorkingDirectory=@APP_DATA@
+ExecStart=@VENV@/bin/python -P -m murmur
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+# The daemon writes your dictation history: keep every file it creates private (0600/0700).
+UMask=0077
+# Kernel-enforced limits that work in a user service (no namespaces needed). The daemon and the
+# `az` it runs only need local sockets (D-Bus, PipeWire), the network and netlink (DNS).
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=graphical-session.target

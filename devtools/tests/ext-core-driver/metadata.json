@@ -1,0 +1,6 @@
+{
+  "uuid": "ext-core-driver@murmur",
+  "name": "Murmur ext-core test driver",
+  "description": "TEST ONLY. Drives murmur@local inside the isolated headless shell (devtools/headless-shell.sh): virtual F14/F15 key holds, fake daemon, test clients. Does nothing unless MURMUR_TEST_OUT is set.",
+  "shell-version": ["50"]
+}

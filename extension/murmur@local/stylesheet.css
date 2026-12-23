@@ -1,0 +1,405 @@
+/* Murmur (ext-ui). research/design-spec.md §8.4, adapted.
+ *
+ * Panel: the capsule is drawn by indicator.js with JS colour tokens (the user's dash2dock-lite
+ * forces `#panelBox #panel * { color: white }`), so the theme's panel-button chrome is
+ * neutralised here and nothing in the panel depends on a CSS colour.
+ *
+ * Menu: the user's astro-vitals surface tokens (rgba(31,32,39,.97), 1 px white 14 % border,
+ * radius 16, padding 8, shadow 0 12 32 rgba(0,0,0,.28), Inter, #ecedf2 / #a5a9b7) and its
+ * subtle row hover (white 7 %, radius 7), so both menus read as one family.
+ *
+ * Cascade facts (isolated probe, GNOME Shell 50 + WhiteSur/just-perfection/d2dl/blur-my-shell):
+ * extension stylesheets outrank the user theme, and between extension stylesheets !important
+ * beats specificity; the !important flags below are belt-and-braces against other extensions. */
+
+/* ---------------------------------------------------------------- panel ---- */
+#panel .murmur-indicator.panel-button,
+#panel .murmur-indicator.panel-button:hover,
+#panel .murmur-indicator.panel-button:active,
+#panel .murmur-indicator.panel-button:checked,
+#panel .murmur-indicator.panel-button:focus,
+#panel .murmur-indicator.panel-button:overview {
+    -natural-hpadding: 2px;
+    -minimum-hpadding: 2px;
+    background-color: transparent !important;
+    background-gradient-direction: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    transition-duration: 0ms;
+}
+
+.murmur-capsule {
+    padding: 0;
+    margin: 0;
+}
+
+/* colour is set from JS (panel ink or "on tint" white) */
+.murmur-bar {
+    border-radius: 1px;
+}
+
+/* ----------------------------------------------------------------- menu ---- */
+/* -arrow-border-radius only feeds BoxPointer's edge margin here (no arrow is drawn):
+ * 4 * 13 / 2 = 26 = capsule half-width (14) + content margin (12) puts the surface's left
+ * edge exactly under the capsule's left edge (macOS: menus open flush with the item). */
+.murmur-menu {
+    -arrow-background-color: transparent;
+    -arrow-border-color: transparent;
+    -arrow-border-width: 0;
+    -arrow-base: 0;
+    -arrow-rise: 0;
+    -arrow-border-radius: 13px;
+    -arrow-box-shadow: none;
+    -boxpointer-gap: 3px;
+}
+
+.murmur-menu .murmur-menu-content {
+    min-width: 320px;
+    max-width: 320px;
+    margin: 4px 12px 17px 12px;
+    padding: 8px;
+    background-color: rgba(31, 32, 39, 0.97);
+    background-gradient-direction: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    font-family: Inter, sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    color: #ecedf2;
+}
+
+/* rows: 29 px (6 + 17 + 6); radius 7 = astro-vitals rows */
+.murmur-menu .popup-menu-item {
+    padding: 6px 12px;
+    spacing: 8px;
+    border-radius: 7px !important;
+    color: #ecedf2 !important;
+    font-weight: 400;
+    text-shadow: none !important;
+    transition-duration: 0ms;
+}
+
+.murmur-menu .popup-menu-item:hover,
+.murmur-menu .popup-menu-item:focus,
+.murmur-menu .popup-menu-item:selected {
+    color: #ffffff !important;
+    background-color: rgba(255, 255, 255, 0.07) !important;
+    background-gradient-direction: none !important;
+}
+
+.murmur-menu .popup-menu-item:active {
+    color: #ffffff !important;
+    background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* informational rows are not reactive: keep them at full contrast, never highlighted */
+.murmur-menu .popup-menu-item:insensitive,
+.murmur-menu .popup-inactive-menu-item,
+.murmur-menu .popup-inactive-menu-item:hover {
+    color: #ecedf2 !important;
+    background-color: transparent !important;
+}
+
+.murmur-menu .popup-menu-ornament {
+    width: 0;
+}
+
+.murmur-menu .popup-separator-menu-item {
+    padding: 0 12px;
+    margin: 0;
+    min-height: 0;
+    background-color: transparent !important;
+}
+
+.murmur-menu .popup-separator-menu-item .popup-separator-menu-item-separator {
+    height: 1px;
+    margin: 5px 0;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+/* header: capsule icon + title/status/detail + latency chip (astro-vitals heading type) */
+.murmur-menu .murmur-header {
+    padding: 4px 12px 9px;
+    spacing: 10px;
+}
+
+.murmur-titles {
+    spacing: 1px;
+}
+
+.murmur-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #f2f3f7;
+}
+
+.murmur-status {
+    font-size: 12px;
+    color: #a5a9b7;
+}
+
+.murmur-status.murmur-status-warn {
+    color: #ffb36b;
+}
+
+.murmur-detail {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8b90a0;
+}
+
+.murmur-chip {
+    padding: 1px 7px 2px;
+    border-radius: 7px;
+    background-color: rgba(255, 255, 255, 0.08);
+    font-size: 11px;
+    font-weight: 600;
+    color: #d0d3dd;
+    font-feature-settings: "tnum";
+}
+
+/* section header ("Recent"): label only, Apple-style, no rule */
+.murmur-menu .murmur-section-item {
+    padding: 4px 12px 2px;
+}
+
+.murmur-section {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8b90a0;
+}
+
+.murmur-row-text {
+    font-size: 13px;
+    color: #ecedf2;
+}
+
+.murmur-trailing {
+    font-size: 12px;
+    color: #a5a9b7;
+    font-feature-settings: "tnum";
+}
+
+.murmur-menu .popup-menu-item:hover .murmur-trailing,
+.murmur-menu .popup-menu-item:focus .murmur-trailing,
+.murmur-menu .popup-menu-item:hover .murmur-row-text,
+.murmur-menu .popup-menu-item:focus .murmur-row-text {
+    color: #ffffff;
+}
+
+.murmur-value {
+    font-size: 12px;
+    color: #a5a9b7;
+}
+
+.murmur-menu .popup-menu-item:hover .murmur-value,
+.murmur-menu .popup-menu-item:focus .murmur-value {
+    color: #ffffff;
+}
+
+.murmur-note {
+    font-size: 11px;
+    color: #8b90a0;
+}
+
+.murmur-menu .murmur-empty-item {
+    padding: 4px 12px 6px;
+}
+
+/* alerts: amber glyph + title + one-line hint (click copies the fix) */
+.murmur-menu .murmur-alert {
+    padding: 6px 12px 7px;
+    spacing: 8px;
+}
+
+.murmur-alert-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: #ffb36b;
+}
+
+.murmur-alert-detail {
+    font-size: 11px;
+    color: #a5a9b7;
+    padding-top: 1px;
+}
+
+/* settings rows */
+.murmur-menu .murmur-setting {
+    padding: 4px 8px 4px 12px;
+}
+
+.murmur-segmented {
+    spacing: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.murmur-segment {
+    padding: 1px 7px;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #a5a9b7;
+    font-feature-settings: "tnum";
+    transition-duration: 120ms;
+}
+
+.murmur-segment:hover {
+    color: #ecedf2;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.murmur-segment:checked {
+    color: #ffffff;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.18);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* keyboard focus: accent ring (St does not resolve -st-accent-color inside box-shadow) */
+.murmur-segment:focus {
+    border-color: -st-accent-color;
+}
+
+.murmur-segment:active {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+/* switch row with a secondary line (Accuracy mode) */
+.murmur-menu .murmur-switch-item {
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+.murmur-switch-titles {
+    spacing: 1px;
+}
+
+.murmur-switch-detail {
+    font-size: 11px;
+    color: #8b90a0;
+}
+
+.murmur-menu .popup-menu-item:hover .murmur-switch-detail,
+.murmur-menu .popup-menu-item:focus .murmur-switch-detail {
+    color: #c9ccd6;
+}
+
+/* info rows (microphone / models) */
+.murmur-menu .murmur-info {
+    padding: 5px 12px;
+}
+
+.murmur-info-label {
+    font-size: 13px;
+    color: #ecedf2;
+}
+
+/* ------------------------------------------------------ answer bubble ---- */
+/* command-mode answer: a non-modal card under the capsule (answer.js), menu surface tokens */
+.murmur-answer {
+    margin: 0;
+    padding: 10px 12px 10px 14px;
+    spacing: 6px;
+    background-color: rgba(31, 32, 39, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    font-family: Inter, sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    color: #ecedf2;
+}
+
+.murmur-answer-header {
+    spacing: 8px;
+}
+
+.murmur-answer-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8b90a0;
+}
+
+.murmur-answer-close {
+    padding: 0 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #a5a9b7;
+}
+
+.murmur-answer-close:hover,
+.murmur-answer-close:focus {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.murmur-answer-scroll {
+    max-height: 220px;
+}
+
+.murmur-answer-text {
+    font-size: 13px;
+    color: #ecedf2;
+    padding-right: 2px;
+}
+
+.murmur-answer-buttons {
+    spacing: 6px;
+    padding-top: 2px;
+}
+
+.murmur-answer-button {
+    padding: 3px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #ecedf2;
+    background-color: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    transition-duration: 100ms;
+}
+
+.murmur-answer-button:hover,
+.murmur-answer-button:focus {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.murmur-answer-button:active {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* ------------------------------------------------ light shell style ---- */
+.murmur-menu.murmur-light .murmur-menu-content {
+    background-color: rgba(246, 246, 248, 0.97);
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+    color: #1d1d1f;
+}
+.murmur-menu.murmur-light .popup-menu-item { color: #1d1d1f !important; }
+.murmur-menu.murmur-light .popup-menu-item:hover,
+.murmur-menu.murmur-light .popup-menu-item:focus,
+.murmur-menu.murmur-light .popup-menu-item:selected { color: #000000 !important; background-color: rgba(0, 0, 0, 0.06) !important; }
+.murmur-menu.murmur-light .popup-menu-item:insensitive { color: #1d1d1f !important; }
+.murmur-menu.murmur-light .murmur-title,
+.murmur-menu.murmur-light .murmur-row-text,
+.murmur-menu.murmur-light .murmur-info-label { color: #1d1d1f; }
+.murmur-menu.murmur-light .murmur-status,
+.murmur-menu.murmur-light .murmur-trailing,
+.murmur-menu.murmur-light .murmur-value,
+.murmur-menu.murmur-light .murmur-alert-detail { color: #5f5f64; }
+.murmur-menu.murmur-light .murmur-detail,
+.murmur-menu.murmur-light .murmur-section,
+.murmur-menu.murmur-light .murmur-note { color: #6e6e73; }
+.murmur-menu.murmur-light .murmur-status.murmur-status-warn,
+.murmur-menu.murmur-light .murmur-alert-title { color: #b54a00; }
+.murmur-menu.murmur-light .murmur-chip { color: #3a3a3f; background-color: rgba(0, 0, 0, 0.06); }
+.murmur-menu.murmur-light .popup-separator-menu-item .popup-separator-menu-item-separator { background-color: rgba(0, 0, 0, 0.08); }
+.murmur-menu.murmur-light .murmur-segmented { background-color: rgba(0, 0, 0, 0.05); }
+.murmur-menu.murmur-light .murmur-segment { color: #5f5f64; }
+.murmur-menu.murmur-light .murmur-segment:checked { color: #1d1d1f; background-color: #ffffff; }

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Stand-in for systemctl: --user only; unit state lives as files under $STUB_STATE/systemd.
+printf 'systemctl %s\n' "$*" >>"$STUB_LOG"
+st=$STUB_STATE/systemd
+mkdir -p "$st"
+[[ ${1:-} == --user ]] || { echo "stub systemctl: refusing non --user call: $*" >&2; exit 99; }
+shift
+quiet=0
+[[ ${1:-} == --quiet ]] && { quiet=1; shift; }
+case ${1:-} in
+    show-environment) echo "PATH=/usr/bin" ;;
+    daemon-reload | reset-failed) ;;
+    is-active)
+        if [[ -f $st/$2.active ]]; then
+            ((quiet)) || echo active
+            exit 0
+        fi
+        ((quiet)) || echo inactive
+        exit 3 ;;
+    enable)
+        shift; now=0
+        [[ $1 == --now ]] && { now=1; shift; }
+        if [[ -n ${STUB_FAIL_START:-} ]]; then
+            echo "Job for $1 failed because the control process exited with error code." >&2
+            touch "$st/$1.enabled"
+            exit 1
+        fi
+        touch "$st/$1.enabled"
+        ((now)) && touch "$st/$1.active"
+        true ;;
+    disable)
+        shift; now=0
+        [[ $1 == --now ]] && { now=1; shift; }
+        rm -f "$st/$1.enabled"
+        ((now)) && rm -f "$st/$1.active"
+        true ;;
+    start | restart) touch "$st/$2.active" ;;
+    stop) rm -f "$st/$2.active" ;;
+    *) echo "stub systemctl: unsupported: $*" >&2; exit 2 ;;
+esac

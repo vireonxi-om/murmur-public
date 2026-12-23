@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.murmur" path="/org/gnome/shell/extensions/murmur/">
+    <key name="dictate-key" type="s">
+      <default>'XF86Launch5'</default>
+      <summary>Dictation key</summary>
+      <description>Accelerator of the rear side button after the udev remap (F14). Hold it to dictate; a quick click pastes (Ctrl+V). Shift and Control variants are grabbed too.</description>
+    </key>
+    <key name="command-key" type="s">
+      <default>'XF86Launch6'</default>
+      <summary>Command key</summary>
+      <description>Accelerator of the front side button after the udev remap (F15). Hold it to run an AI command on the selection; a quick click copies (Ctrl+C). Shift and Control variants are grabbed too.</description>
+    </key>
+    <key name="arm-delay-ms" type="i">
+      <range min="0" max="10000"/>
+      <default>300</default>
+      <summary>Arm delay (ms)</summary>
+      <description>How long a side button must be held before the microphone and the network connections are prepared. Ordinary clicks are shorter, so they never open the microphone.</description>
+    </key>
+    <key name="hold-threshold-ms" type="i">
+      <range min="100" max="10000"/>
+      <default>1000</default>
+      <summary>Hold threshold (ms)</summary>
+      <description>A press held at least this long starts dictation (rear) or a command (front). Shorter presses are clicks.</description>
+    </key>
+    <key name="clean-dictation" type="b">
+      <default>true</default>
+      <summary>Skip fillers</summary>
+      <description>During Harbor live dictation, omit common hesitations and sound labels. Applies to the next recording and leaves commands unchanged.</description>
+    </key>
+    <key name="polish-mode" type="s">
+      <choices>
+        <choice value="smart"/>
+        <choice value="always"/>
+        <choice value="off"/>
+      </choices>
+      <default>'smart'</default>
+      <summary>AI polish</summary>
+      <description>smart: polish when it helps; always: always run the LLM polish; off: deterministic cleanup only.</description>
+    </key>
+    <key name="accuracy-mode" type="b">
+      <default>false</default>
+      <summary>Accuracy mode</summary>
+      <description>Allow longer for cleanup and prefer the alternate model if configured. Sent to the daemon as Arm context quality='accurate'; off = 'fast'.</description>
+    </key>
+    <key name="sounds" type="b">
+      <default>true</default>
+      <summary>Sounds</summary>
+      <description>Play the start, stop and error cues.</description>
+    </key>
+    <key name="mute-audio" type="b">
+      <default>true</default>
+      <summary>Mute other audio while listening</summary>
+      <description>While Murmur records, mute every app that is playing sound (music, videos); unmute exactly those apps the moment recording stops. Murmur's own cues and apps already muted are left alone.</description>
+    </key>
+    <key name="muted-apps" type="as">
+      <default>[]</default>
+      <summary>Apps Murmur may have left muted (internal)</summary>
+      <description>Application names whose audio Murmur muted while listening and that WirePlumber may have saved as muted (their stream ended while muted, or the Shell stopped mid-recording). Murmur unmutes them the next time they start playing muted. Managed by Murmur.</description>
+    </key>
+    <key name="restore-clipboard" type="b">
+      <default>true</default>
+      <summary>Restore the clipboard after pasting</summary>
+      <description>When text is inserted through the clipboard, put the previous clipboard content back 800 ms later (only if nothing else changed the clipboard meanwhile).</description>
+    </key>
+    <key name="paused" type="b">
+      <default>false</default>
+      <summary>Paused</summary>
+      <description>When paused, the side buttons only paste and copy, exactly like without Murmur.</description>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stand-in for dconf: logs the call, changes nothing.
+printf 'dconf %s\n' "$*" >>"$STUB_LOG"

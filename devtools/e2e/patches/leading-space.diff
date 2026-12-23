@@ -1,0 +1,76 @@
+--- a/inject.js	2026-11-20 02:46:06.224482376 +0530
++++ b/inject.js	2026-11-20 03:49:17.804656465 +0530
+@@ -144,6 +144,33 @@
+         .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+ }
+ 
++/**
++ * research/product-spec.md "Spacing (P0 when surrounding text is available)": prepend a space
++ * when the character before the caret is not whitespace, an opening bracket or a quote and the
++ * text does not start with punctuation. The text-input surrounding text is only a hint and can
++ * be stale (GTK4 does not resend it after programmatic changes, VERIFIED): it is trusted only
++ * when it ends with Murmur's own previous insertion into the same window, and never when it
++ * reports a selection (a command replaces the selection as is).
++ *
++ * @param {string} text text to insert
++ * @param {Array|null} surrounding Main.inputMethod.getSurroundingText(): [text, cursor, anchor]
++ *   (offsets in characters)
++ * @param {string|null} last what Murmur inserted last into this window
++ * @returns {string}
++ */
++export function withLeadingSpace(text, surrounding, last) {
++    const [sur, cursor, anchor] = surrounding ?? [];
++    if (!last || typeof sur !== 'string' || !Number.isInteger(cursor) || cursor <= 0 || anchor !== cursor)
++        return text;
++    const before = [...sur].slice(0, cursor).join('');
++    if (!before.endsWith(last))
++        return text;
++    const ch = [...before].at(-1);
++    if (/[\s([{<"'\u201c\u2018\u00ab]/.test(ch) || /^[\s.,;:!?\u2026)\]}>"'\u201d\u2019\u00bb%]/.test(text))
++        return text;
++    return ` ${text}`;
++}
++
+ export class TextInjector {
+     /**
+      * @param {object} params
+@@ -159,6 +186,7 @@
+         this._probe = null;
+         this._generation = 0;
+         this._selection = null;
++        this._lastByWin = new Map(); // window id -> Murmur's last insertion there (leading space)
+     }
+ 
+     enable() {
+@@ -308,13 +336,30 @@
+             return done('empty');
+         const im = Main.inputMethod;
+         if (info.imFocus && !im.hasPreedit()) {
+-            im.commit(out);
++            let surrounding = null;
++            try {
++                surrounding = im.getSurroundingText();
++            } catch (e) {
++                console.debug(`murmur: surrounding text: ${e.message}`);
++            }
++            const final = withLeadingSpace(out, surrounding, this._lastByWin.get(win.get_id()) ?? null);
++            im.commit(final);
++            this._remember(win, final);
+             return done('im');
+         }
+         await this._pasteViaClipboard(out, info.terminal);
++        this._remember(win, out);
+         return done('clipboard');
+     }
+ 
++    _remember(win, text) {
++        const id = win.get_id();
++        this._lastByWin.delete(id);
++        this._lastByWin.set(id, text);
++        if (this._lastByWin.size > 32)
++            this._lastByWin.delete(this._lastByWin.keys().next().value);
++    }
++
+     async _pasteViaClipboard(text, terminal) {
+         let saved;
+         if (this._pendingRestore) {

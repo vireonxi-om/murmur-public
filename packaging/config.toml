@@ -1,0 +1,47 @@
+# Murmur daemon settings: ~/.config/murmur/config.toml
+#
+# Every key is optional. The commented-out values below are the built-in defaults; uncomment a
+# line to change it. Apply changes with:  systemctl --user restart murmurd
+# Gesture timings, sounds, polish mode and pause live in the top-bar menu (GSettings), not here.
+
+[azure]
+# To use Harbor, set auth = "harbor" and leave the model settings commented.
+# Uses ~/.config/harbor/chatgpt.token, GPT-Live 1.2 for speech and GPT-6.3 Astra for commands only.
+# Azure AI resource: <name>.services.ai.azure.com / .openai.azure.com / .cognitiveservices.azure.com
+# resource_host = "example-southindia"
+# "entra" = Microsoft Entra ID token from the Azure CLI (run `az login` once; nothing is stored)
+# "key"   = API key read from the MURMUR_AZURE_KEY environment variable (never put it in this file)
+# auth = "entra"
+
+[stt]
+# Harbor dictation only. Skip um, uh, erm and sound labels as you speak.
+# Set false for raw input transcripts. Commands always receive the original words.
+# clean_dictation = true
+# Direct Azure streaming speech-to-text deployment, kept warm over one WebSocket.
+# model = "MAI-Transcribe-2-Streaming"
+# language = "en"
+# Used when the main model fails twice in a row (for 5 minutes):
+# fallback_model = "gpt-live-transcribe"           # realtime transcription, /openai/v1/realtime
+# fallback_http_model = "gpt-4o-mini-transcribe"   # last resort, batch HTTP
+# WebSocket keepalive ping, and how early to reconnect before the session expires (seconds):
+# ping_s = 20.0
+# rotate_before_expiry_s = 300.0
+
+[polish]
+# Language model that cleans up dictation and runs voice commands on selected text.
+# model = "gpt-5.6-luna"
+# fallback_model = ""   # optional alternate for retries and accuracy mode
+# command_model = "gpt-5.6-luna"
+# Deadlines (seconds); past them Murmur inserts a deterministic cleanup of the raw transcript.
+# first_token_timeout_s = 1.5
+# total_timeout_s = 3.0
+# Words and names Murmur should spell your way (one per line):
+# dictionary_path = "~/.config/murmur/dictionary.txt"
+
+[audio]
+# "" = the default PipeWire input; "file:/path/to/clip.wav" = play a test file at real-time pace
+# source = ""
+# Pre-roll: audio kept from just before recording starts, so the first word is never clipped (ms):
+# preroll_ms = 500
+# Hard cap for one recording (seconds):
+# max_session_s = 900

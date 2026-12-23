@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for udevadm: `info -q property -n DEV` prints $STUB_STATE/udev.props.
+printf 'udevadm %s\n' "$*" >>"$STUB_LOG"
+if [[ "$1 $2 $3 $4" == "info -q property -n" ]]; then cat "$STUB_STATE/udev.props" 2>/dev/null; exit 0; fi
+echo "stub udevadm: unsupported: $*" >&2
+exit 2

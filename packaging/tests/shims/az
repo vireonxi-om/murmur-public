@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stand-in for the Azure CLI: logs the call, prints a token expiry (never a token).
+printf 'az %s\n' "$*" >>"$STUB_LOG"
+if [[ -n ${STUB_AZ_FAIL:-} ]]; then echo "ERROR: Please run 'az login' to setup account." >&2; exit 1; fi
+echo "2026-11-20 23:59:59.000000"
