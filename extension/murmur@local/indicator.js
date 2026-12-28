@@ -1946,7 +1946,7 @@ export const MurmurIndicator = GObject.registerClass({
         case 'locked':
             if (this._notice)
                 return [this._notice, true];
-            return [cmd ? 'Hands-free command — click a side button to finish' : 'Hands-free — click a side button to finish', false];
+            return [cmd ? 'Hands-free command — click a side button to finish' : 'Hands-free — press Enter or click a side button to finish', false];
         case 'processing':
             return [cmd ? 'Working on it…' : 'Transcribing…', false];
         case 'success':

@@ -825,12 +825,14 @@ def test_make_backends_gives_stt_the_configured_dictionary(tmp_path):
 
 @pytest.mark.parametrize("enabled,context", [(False, {}), (True, {"clean_dictation": False}),
                                               (False, {"clean_dictation": True})])
-async def test_harbor_typing_bypasses_all_dictation_processing(tmp_path, enabled, context):
+@pytest.mark.parametrize("auth", ["harbor", "entra"])
+async def test_live_typing_bypasses_all_dictation_processing(tmp_path, enabled, context, auth):
     raw = " um,   hello Uh .we  "
     stt = FakeSttEngine(text=raw, model="gpt-live-1.2")
     stt.release_text = raw
     rig = make_rig(tmp_path, stt=stt)
-    rig.core.cfg.azure.auth = "harbor"
+    rig.core.cfg.azure.auth = auth
+    rig.core.cfg.stt.live_typing = auth == "entra"
     rig.core.cfg.stt.clean_dictation = enabled
     await started(rig)
     try:

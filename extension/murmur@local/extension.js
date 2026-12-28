@@ -26,6 +26,9 @@ import {Sounds} from './sounds.js';
 import {State, Trigger, remapInstalled} from './trigger.js';
 
 const FINISH_TIMEOUT_MS = 20000; // safety rule 5
+// Enter stops a dictation and waits for its last words (normally 0.4-0.7 s). Never longer than
+// this: then it goes to the app anyway and the full text to the clipboard.
+const ENTER_WAIT_MS = 2500;
 const HISTORY_LIMIT = 5;
 const HISTORY_REFRESH_MS = 400;
 // Sessions finished by disable() (screen lock) whose Result can no longer arrive: after the
@@ -145,6 +148,7 @@ export default class MurmurExtension extends Extension {
         this._recoverTries = 0;
         // Test seams (devtools/tests): safety rule 5 value, answer bubble lifetime.
         this.finishTimeoutMs = FINISH_TIMEOUT_MS;
+        this.enterWaitMs = ENTER_WAIT_MS;
         this.answerDismissMs = DISMISS_MS;
         this._cancellable = new Gio.Cancellable();
         this._inhibitor = new IdleInhibitor();
@@ -597,6 +601,60 @@ export default class MurmurExtension extends Extension {
             }
         }
         this._finish(session, !!handsFree, reason === 'disable' || reason === 'regrab');
+        if (reason === 'enter')
+            this._holdEnter(session, press);
+    }
+
+    /**
+     * Does an Enter pressed now belong to this dictation? Only in the window that gets its text:
+     * while the user works in another window, Enter is theirs and the recording goes on.
+     */
+    takesEnter(press) {
+        const session = press.session;
+        const win = global.display.focus_window;
+        if (session?.mode !== 'dictate' || !win || Main.modalCount !== session.modalCount)
+            return false;
+        // Without live typing, a hands-free dictation goes to the window focused at its end.
+        return win === session.win || (press.locked && !session.stream && !session.finished);
+    }
+
+    /** The user pressed Enter to stop: keep it back until the last words are in the app. */
+    _holdEnter(session, press) {
+        session.enterPress = press;
+        if (session.stream?.stopped) {
+            // Nothing more will be typed here (the text goes to the clipboard): no reason to wait.
+            this._passEnter(session);
+            return;
+        }
+        session.enterTimer = this._timeout(this.enterWaitMs, () => {
+            session.enterTimer = 0;
+            // Later words must not land in the emptied field of a message that was just sent.
+            session.enterLate = true;
+            if (session.stream)
+                session.stream.stopped ??= 'enter';
+            this._passEnter(session);
+        });
+    }
+
+    /**
+     * Hand the user's own Enter to the app: exactly one per physical press, never on Murmur's
+     * initiative, and never into another window.
+     */
+    async _passEnter(session) {
+        const press = session.enterPress;
+        if (!press)
+            return;
+        session.enterPress = null;
+        session.enterTimer = this._clearTimeout(session.enterTimer);
+        try {
+            await this._injector?.settleBeforeEnter();
+            await this._injector?.dropSuggestion(session); // one that came up since
+            await this._trigger?.releaseEnter(press, session.stream?.stopped !== 'password');
+            // The field was sent or moved to a new line: the next dictation starts fresh.
+            this._injector?.forgetInsertion(session.win);
+        } catch (e) {
+            logError(e, 'murmur: passing Enter on');
+        }
     }
 
     escaped(press) {
@@ -812,6 +870,7 @@ export default class MurmurExtension extends Extension {
         session.timeoutId = this._clearTimeout(session.timeoutId);
         this._syncInhibit();
         this._interrupted(session, text);
+        this._passEnter(session);
         this._refreshHistorySoon();
     }
 
@@ -850,7 +909,7 @@ export default class MurmurExtension extends Extension {
             } else if (!this._uiBusy()) {
                 this._error('Could not insert the text');
             }
-        }).finally(() => {
+        }).then(() => this._passEnter(session)).finally(() => {
             this._forget(session);
             this._syncInhibit();
         });
@@ -896,6 +955,7 @@ export default class MurmurExtension extends Extension {
             const ok = !blocked && written === text;
             this._daemon?.pasted(session.sid, ok, (GLib.get_monotonic_time() - t0) / 1000);
             if (ok) {
+                await injector.dropSuggestion(session);
                 injector.rememberLive(session, text);
                 show('success');
             } else if (blocked === 'password') {
@@ -907,7 +967,7 @@ export default class MurmurExtension extends Extension {
             return;
         }
         const result = await this._injector.insert(text, {
-            win: session.win, modalCount: session.modalCount, mode: session.mode,
+            win: session.enterLate ? null : session.win, modalCount: session.modalCount, mode: session.mode,
         });
         const pasteMs = (GLib.get_monotonic_time() - t0) / 1000;
         switch (result.method) {

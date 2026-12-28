@@ -237,16 +237,18 @@ HOLDING(b)
   release(b)        → Finish(); UI processing; stop sound → IDLE*
   press(other side) → swallow; LOCKED (hands-free); UI hands-free timer
   Esc               → Cancel(); UI idle → IDLE      (Escape grabbed only while recording)
+  Enter             → Finish() → IDLE*; dictate only, see "Enter" below
 LOCKED
   release(b)        → ignore (keep recording)
   click either side → Finish() → IDLE*
+  Enter             → Finish() → IDLE*; dictate only, see "Enter" below
   Esc               → Cancel() → IDLE
 IDLE* = IDLE with a pending session; its Result/Error drives UI done/error → idle.
 ```
 
 Safety rules (non-negotiable):
 1. Grabs exist only while the extension is enabled; `disable()` ungrabs every accelerator
-   (including Escape) and destroys the virtual devices.
+   (including Escape and Enter) and destroys the virtual devices.
 2. Every handler is wrapped in try/catch; on any exception the pending click is still
    injected (copy/paste must never be lost) and state resets to IDLE.
 3. Daemon offline never blocks clicks: copy/paste injection is extension-only.
@@ -259,6 +261,14 @@ During a live hold the input watch also checks for release of the original butto
 A matching release finishes once, even if the switcher or a held modifier prevents normal
 accelerator delivery. Locking hands-free disables this fallback.
 
+**Enter.** Plain Return and KP_Enter are grabbed only while a dictation records and its target
+window has focus. Taking one finishes the recording. The key is kept back until the result is
+typed, then injected once, after its physical release (Mutter drops a press of a key that another
+keyboard holds). Further taps meanwhile are swallowed. After `ENTER_WAIT_MS` (2.5 s) it is passed on
+anyway: live typing is stopped first, so late words go to the clipboard and never into the emptied
+field. If the target lost focus, the Enter is dropped. Murmur never injects an Enter that the user
+did not press.
+
 ## 3. Paste & selection (inject.js)
 
 - Live dictation binds to the window and input focus at press time. A change of window,
@@ -268,7 +278,10 @@ accelerator delivery. Locking hands-free disables this fallback.
   Leave the original field untouched after a switch. On interruption, identify any copied
   partial as incomplete. Esc never requests a copy. Skip copying in a recognized secure field.
 - For live input method commits with surrounding text, wait up to 180 ms for the editor
-  to report the inserted suffix at the caret. For clipboard pastes, allow at least 150 ms
+  to report the inserted suffix at the caret. A selection that starts right behind it and runs to
+  the end of the field is an inline suggestion (Chrome's address bar), not a lost caret: typing goes
+  on and replaces it, and one left at the end is removed with Delete. If the field had text behind
+  the caret, a selection there is the user's and stops typing. For clipboard pastes, allow at least 150 ms
   for the app to read a suffix before replacing it. Some apps lack paste acknowledgements.
 - `insert(text)`, in order of preference:
   1. **Input method commit** when the focused client has text-input focus and its content

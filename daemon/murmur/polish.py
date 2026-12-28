@@ -514,7 +514,7 @@ class Polisher:
         system, user = build_messages(mode, raw, app, self.prompts, selection=selection)
         try:
             out = await self._complete(mode, system, user, max_tokens_for(mode, raw, selection),
-                                       first_token_s=min(8.0 if self.azure.auth == "harbor" else COMMAND_FIRST_TOKEN_S, total_s), total_s=total_s,
+                                       first_token_s=min(8.0 if (self.azure.auth == "harbor" or self.cfg.command_model == "gpt-6.3-astra") else COMMAND_FIRST_TOKEN_S, total_s), total_s=total_s,
                                        t0=t0, accurate=accurate)
         except LLMError as e:
             msg = {"content_filter": "Request blocked by the content filter",

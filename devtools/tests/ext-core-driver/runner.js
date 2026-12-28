@@ -21,7 +21,7 @@ import {
 
 const OUT = GLib.getenv('MURMUR_TEST_OUT');
 const UUID = 'murmur@local';
-const KEY = {F14: 184, F15: 185, F16: 186, LEFTSHIFT: 42, LEFTCTRL: 29, LEFTALT: 56, TAB: 15, ESC: 1};
+const KEY = {F14: 184, F15: 185, F16: 186, LEFTSHIFT: 42, LEFTCTRL: 29, LEFTALT: 56, TAB: 15, ESC: 1, ENTER: 28, KPENTER: 96};
 const P = Clutter.KeyState.PRESSED;
 const R = Clutter.KeyState.RELEASED;
 const CTRL = 4;
@@ -43,6 +43,7 @@ const GRAB_FLAGS = Meta.KeyBindingFlags.TRIGGER_RELEASE | Meta.KeyBindingFlags.I
 const DEFAULT_PLAN = [
     'units', 'click_paste', 'click_copy', 'slow_click_paste', 'slow_click_copy', 'variants',
     'live_typing', 'live_fallback', 'live_spacing', 'live_filter', 'live_target', 'live_app_switch',
+    'enter_stops', 'enter_hands_free', 'enter_edges', 'enter_plain', 'grab_release', 'live_suggestions',
     'hold_dictate_im', 'mute_audio', 'hold_dictate_clipboard', 'terminal_im', 'terminal_clipboard',
     'command_selection', 'command_write', 'command_terminal', 'answer', 'answer_actions', 'empty_kinds',
     'focus_changed', 'hands_free', 'esc_cancel', 'esc_cancel_locked', 'esc_confirm', 'daemon_error',
@@ -1040,6 +1041,417 @@ export class Runner {
             await fakeConfigure({live_typing: false, clean_dictation: false, partials: []});
             await fakeControl('EmitStatus');
         }
+    }
+
+    // ------------------------------------------------------------------ tests: Enter
+
+    async _live(on) {
+        await fakeConfigure({live_typing: on, clean_dictation: on, partials: [], queue: []});
+        await fakeControl('EmitStatus');
+        await waitFor(() => this.m._liveTyping === on, 1000);
+    }
+
+    enters(key, since) {
+        return this.clientKeys(key, since, k => k.name === 'Return' || k.name === 'KP_Enter');
+    }
+
+    enterGrabbed() {
+        return this.m._trigger.grabbedAccelerators.some(a => a === 'Return' || a === 'KP_Enter');
+    }
+
+    async _t_enter_stops(t) {
+        // Holding the side button, Enter pressed: the last words arrive first, then one Enter.
+        const prefix = 'Send this';
+        const final = prefix + ' with every last word.';
+        const read = async key => key.startsWith('term') ? this.termText(key) || '' : this.textOf(key);
+        try {
+            await this._live(true);
+            for (const key of ['tvIm', 'tvNoIm', 'termIm', 'termNoIm']) {
+                await this._focus(key);
+                await this.clients[key].send({cmd: 'clear'});
+                clipboardSet('keep');
+                await fakeConfigure({partials: [prefix], queue: [{text: final, delay_ms: 400}]});
+                const start = this.key(KEY.F14, P);
+                t.check(key + ' live words first', !!await waitFor(async () => await read(key) === prefix, 2300));
+                const code = key === 'tvNoIm' ? KEY.KPENTER : KEY.ENTER;
+                const {t0} = await this.tap(code, 60);
+                const fin = await waitFor(() => this.fakeCalls(start, 'Finish')[0], 500);
+                t.check(key + ' Enter stops the recording at once', !!fin && (fin.t_us - t0) / 1000 < 80 &&
+                    this.m._trigger.state === 'idle', {ms: fin ? (fin.t_us - t0) / 1000 : null});
+                const want = final + (key.startsWith('term') ? '\r' : '\n');
+                const got = await waitFor(async () => await read(key) === want, 2500);
+                await sleep(300); // nothing may follow
+                t.check(key + ' whole text, then exactly one Enter', !!got && await read(key) === want, {text: await read(key)});
+                const keys = this.enters(key, start);
+                t.check(key + ' one Enter key reached the app', keys.length === 1, {n: keys.length});
+                t.data[key + '_enter_delay_ms'] = keys[0] ? (keys[0].t_us - t0) / 1000 : null;
+                this.key(KEY.F14, R);
+                await sleep(120);
+                t.check(key + ' releasing the button afterwards does nothing', await read(key) === want &&
+                    this.fakeCalls(start, 'Finish').length === 1 && !this.fakeCalls(start, 'Cancel').length);
+                t.check(key + ' clipboard restored', !!await this.waitClipboard('keep'));
+                t.check(key + ' Enter given back', !this.enterGrabbed());
+            }
+            // the next dictation starts on a fresh line: no continuation space
+            await this._focus('tvIm');
+            await this.clients.tvIm.send({cmd: 'clear'});
+            await fakeConfigure({partials: ['One'], queue: [{text: 'One'}]});
+            this.key(KEY.F14, P);
+            await waitFor(async () => await this.textOf('tvIm') === 'One', 2300);
+            await this.tap(KEY.ENTER, 40);
+            await waitFor(async () => await this.textOf('tvIm') === 'One\n', 1500);
+            this.key(KEY.F14, R);
+            await fakeConfigure({partials: ['Two'], queue: [{text: 'Two'}]});
+            await sleep(100);
+            this.key(KEY.F14, P);
+            await waitFor(async () => (await this.textOf('tvIm')).includes('Two'), 2300);
+            this.key(KEY.F14, R);
+            await sleep(400);
+            t.check('next dictation after Enter has no leading space', await this.textOf('tvIm') === 'One\nTwo',
+                {text: await this.textOf('tvIm')});
+        } finally {
+            await this._live(false);
+        }
+    }
+
+    async _t_enter_hands_free(t) {
+        // Hold rear, click front, let go of the mouse: it keeps recording and typing until Enter.
+        const parts = ['Hands', 'Hands free', 'Hands free typing', 'Hands free typing goes on'];
+        const final = parts.at(-1) + ' and stops.';
+        try {
+            await this._live(true);
+            for (const key of ['tvIm', 'tvNoIm']) {
+                await this._focus(key);
+                await this.clients[key].send({cmd: 'clear'});
+                await fakeConfigure({partials: parts, queue: [{text: final, delay_ms: 300}]});
+                const start = this.key(KEY.F14, P);
+                await waitFor(() => this.m._trigger.state === 'holding', 2000);
+                await this.tap(KEY.F15, 60);
+                this.key(KEY.F14, R);
+                const released = nowUs();
+                t.check(key + ' locked after both buttons are released', this.m._trigger.state === 'locked' ||
+                    !!await waitFor(() => this.m._trigger.state === 'locked', 200));
+                t.check(key + ' keeps typing with the mouse untouched', !!await this.waitText(key, released, parts.at(-1), 3000) ||
+                    await this.textOf(key) === parts.at(-1), {text: await this.textOf(key)});
+                await sleep(600);
+                t.check(key + ' still recording', this.m._trigger.state === 'locked' && !this.fakeCalls(start, 'Finish').length);
+                await this.tap(KEY.ENTER, 60);
+                const ok = await waitFor(async () => await this.textOf(key) === final + '\n', 2000);
+                await sleep(250);
+                t.check(key + ' Enter ends hands-free: full text, one Enter', !!ok && this.m._trigger.state === 'idle' &&
+                    this.enters(key, start).length === 1 && await this.textOf(key) === final + '\n', {text: await this.textOf(key)});
+                t.check(key + ' one Finish, told it was hands-free', this.fakeCalls(start, 'Finish').length === 1);
+            }
+        } finally {
+            await this._live(false);
+        }
+    }
+
+    async _t_enter_edges(t) {
+        const prefix = 'Edge';
+        const final = prefix + ' case words.';
+        const begin = async (queue, key = 'tvIm') => {
+            await this._focus(key);
+            await this.clients[key].send({cmd: 'clear'});
+            await fakeConfigure({partials: [prefix], queue});
+            const start = this.key(KEY.F14, P);
+            await waitFor(async () => await this.textOf(key) === prefix, 2300);
+            return start;
+        };
+        try {
+            await this._live(true);
+            // impatient double tap
+            let start = await begin([{text: final, delay_ms: 500}]);
+            await this.tap(KEY.ENTER, 40);
+            await sleep(80);
+            await this.tap(KEY.ENTER, 40);
+            await sleep(900);
+            t.check('double tap: one Enter, after the whole text', await this.textOf('tvIm') === final + '\n' &&
+                this.enters('tvIm', start).length === 1, {text: await this.textOf('tvIm'), n: this.enters('tvIm', start).length});
+            this.key(KEY.F14, R);
+
+            // Enter held down for longer than the result takes
+            start = await begin([{text: final, delay_ms: 100}]);
+            await this.tap(KEY.ENTER, 800);
+            await sleep(300);
+            t.check('held Enter: one Enter, after its release', await this.textOf('tvIm') === final + '\n' &&
+                this.enters('tvIm', start).length === 1, {text: await this.textOf('tvIm'), n: this.enters('tvIm', start).length});
+            this.key(KEY.F14, R);
+
+            // the service is slow: Enter goes at the limit, late words go to the clipboard only
+            this.m.enterWaitMs = 500;
+            clipboardSet('before');
+            start = await begin([{text: final, delay_ms: 1200}]);
+            await this.tap(KEY.ENTER, 40);
+            await sleep(800);
+            t.check('slow result: Enter passed at the limit', await this.textOf('tvIm') === prefix + '\n', {text: await this.textOf('tvIm')});
+            t.check('slow result: full text on the clipboard', !!await this.waitClipboard(final, 2000));
+            await sleep(200);
+            t.check('slow result: late words never typed after the Enter', await this.textOf('tvIm') === prefix + '\n' &&
+                this.enters('tvIm', start).length === 1, {text: await this.textOf('tvIm')});
+            this.key(KEY.F14, R);
+            this.m.enterWaitMs = 2500;
+
+            // the service fails after Enter
+            start = await begin([{error: ['network', 'gone']}]);
+            await this.tap(KEY.ENTER, 40);
+            await sleep(600);
+            t.check('service error: the Enter is not lost', await this.textOf('tvIm') === prefix + '\n' &&
+                this.enters('tvIm', start).length === 1, {text: await this.textOf('tvIm')});
+            this.key(KEY.F14, R);
+
+            // Shift+Enter is a new line in chat apps: it is the app's, recording goes on
+            start = await begin([{text: final}]);
+            this.key(KEY.LEFTSHIFT, P);
+            await sleep(20);
+            await this.tap(KEY.ENTER, 40);
+            this.key(KEY.LEFTSHIFT, R);
+            await sleep(120);
+            t.check('Shift+Enter reaches the app at once', this.enters('tvIm', start).length === 1);
+            await this.tap(KEY.ESC, 40);
+            this.key(KEY.F14, R);
+            await sleep(150);
+
+            // hands-free, working in another window: Enter there is the user's
+            await this.clients.tvNoIm.send({cmd: 'clear'});
+            start = await begin([{text: final}]);
+            await this.tap(KEY.F15, 60);
+            this.key(KEY.F14, R);
+            await this._focus('tvNoIm');
+            const other = nowUs();
+            await this.tap(KEY.ENTER, 40);
+            await sleep(200);
+            t.check('Enter in another window goes there at once and does not stop the recording',
+                this.enters('tvNoIm', other).length === 1 && this.m._trigger.state === 'locked' &&
+                !this.fakeCalls(start, 'Finish').length);
+            // back in the dictation's window, where typing has already stopped: no waiting
+            await this._focus('tvIm');
+            const back = nowUs();
+            await this.tap(KEY.ENTER, 40);
+            await waitFor(() => this.enters('tvIm', back)[0], 1000);
+            await sleep(400);
+            t.check('back in its window, Enter stops it and passes once', this.m._trigger.state === 'idle' &&
+                this.enters('tvIm', back).length === 1 && this.fakeCalls(start, 'Finish').length === 1);
+            t.check('the full text is on the clipboard', await clipboardGet() === final, {got: await clipboardGet()});
+
+            // focus leaves while the last words are on their way: never an Enter in the new window
+            await this.clients.tvNoIm.send({cmd: 'clear'});
+            start = await begin([{text: final, delay_ms: 700}]);
+            await this.tap(KEY.ENTER, 40);
+            await sleep(60);
+            this._win(WIN.tvNoIm).activate(global.get_current_time());
+            await sleep(1100);
+            t.check('focus left after Enter: nothing pressed in the new window', await this.textOf('tvNoIm') === '' &&
+                !this.enters('tvNoIm', start).length && await clipboardGet() === final);
+            this.key(KEY.F14, R);
+            t.check('nothing left over', !this.enterGrabbed() && !this.m._trigger._enterOwed && this.m._sessions.size === 0,
+                {grabs: this.m._trigger.grabbedAccelerators, sessions: this.m._sessions.size});
+        } finally {
+            if (this.m)
+                this.m.enterWaitMs = 2500;
+            await this._live(false);
+        }
+    }
+
+    // Mutter still uses a key's binding when its release handler returns: ungrabbing that key in
+    // there corrupts memory and crashes the shell seconds later, in an unrelated GC.
+    async _t_grab_release(t) {
+        const trigger = this.m._trigger;
+        const dispatch = trigger._dispatch;
+        const ungrab = global.display.ungrab_accelerator;
+        let current = null;
+        let count = 0;
+        const unsafe = [];
+        trigger._dispatch = function (action, down) {
+            current = action;
+            try {
+                return dispatch.call(this, action, down);
+            } finally {
+                current = null;
+            }
+        };
+        global.display.ungrab_accelerator = function (action) {
+            count++;
+            if (action === current)
+                unsafe.push(Meta.external_binding_name_for_action(action));
+            return ungrab.call(global.display, action);
+        };
+        try {
+            await this._live(true);
+            for (const code of [KEY.ESC, KEY.ENTER]) {
+                await this._focus('tvIm');
+                await this.clients.tvIm.send({cmd: 'clear'});
+                await fakeConfigure({partials: ['Grab'], queue: [{text: 'Grab test.'}]});
+                this.key(KEY.F14, P);
+                await waitFor(async () => await this.textOf('tvIm') === 'Grab', 2300);
+                await this.tap(code, 40);
+                await sleep(700);
+                this.key(KEY.F14, R);
+                await sleep(150);
+            }
+            t.check('Escape and Enter were given back', count >= 2 && !this.enterGrabbed() &&
+                !trigger.grabbedAccelerators.includes('Escape'), {count, grabs: trigger.grabbedAccelerators});
+            t.check('never inside the key\'s own handler', unsafe.length === 0, {unsafe});
+        } finally {
+            delete trigger._dispatch;
+            delete global.display.ungrab_accelerator;
+            await this._live(false);
+        }
+    }
+
+    async _t_live_suggestions(t) {
+        // Inline completion adds selected text behind ours. Speech types over it, and a suggestion
+        // left at the end is removed, so Enter sends what was said.
+        const suggestion = 'Whatever.test';
+        // GTK does not report a programmatic selection. Report it here, the way Chrome does
+        // (recorded: ["Whatever.test", 4, 13]), until the client's next own report.
+        const im = Main.inputMethod;
+        const real = im.getSurroundingText;
+        let report = null;
+        const reportId = im.connect('surrounding-text-set', () => (report = null));
+        im.getSurroundingText = () => report ?? real.call(im);
+        const say = async (partials, final, {enter = false, delay = 0} = {}) => {
+            await this._focus('tvIm');
+            await this.clients.tvIm.send({cmd: 'suggest'});
+            await this.clients.tvIm.send({cmd: 'clear'});
+            await this.clients.tvIm.send({cmd: 'suggest', text: suggestion, delay_ms: delay});
+            clipboardSet('keep');
+            await fakeConfigure({partials, queue: [{text: final, delay_ms: 150}]});
+            const start = this.key(KEY.F14, P);
+            if (await waitFor(() => this.clients.tvIm.since(start, e => e.ev === 'suggested')[0], 2300))
+                report = [suggestion, 4, suggestion.length];
+            await sleep(400);
+            if (enter)
+                await this.tap(KEY.ENTER, 40);
+            this.key(KEY.F14, R);
+            await sleep(900);
+            return start;
+        };
+        const ok = async (name, start, want) => {
+            const text = await this.textOf('tvIm');
+            const suggested = this.clients.tvIm.since(start, e => e.ev === 'suggested').length;
+            t.check(name, text === want && suggested > 0 && !this.states(start).includes('copied') &&
+                await clipboardGet() === 'keep', {text, suggested, states: this.states(start).slice(-3)});
+        };
+        try {
+            await this._live(true);
+            // 'What' stays for ~200 ms, long enough for the suggestion to be reported
+            const words = ['What', 'What', 'What', 'What', 'What is', 'What is the date'];
+            await ok('speech types over the suggestion', await say(words, 'What is the date today?'), 'What is the date today?');
+            await ok('a suggestion that comes up late', await say(words, 'What is the date today?', {delay: 45}), 'What is the date today?');
+            await ok('a suggestion left at the end is removed', await say(['What'], 'What'), 'What');
+            await ok('Enter sends the words, not the suggestion', await say(['What'], 'What', {enter: true}), 'What\n');
+            await ok('whole sentence, then Enter', await say(words, 'What is the date today?', {enter: true}), 'What is the date today?\n');
+
+            // Not a suggestion: the user's own text stood behind the caret and gets selected.
+            await this.clients.tvIm.send({cmd: 'suggest'});
+            await this.clients.tvIm.send({cmd: 'set_text', text: 'my own words'});
+            await this.clients.tvIm.send({cmd: 'select', start: 0, end: 0});
+            await sleep(60);
+            await fakeConfigure({partials: ['New '], queue: [{text: 'New text '}]});
+            const start = this.key(KEY.F14, P);
+            await this.waitText('tvIm', start, 'New my own words', 2300);
+            await this.clients.tvIm.rawSend({cmd: 'select', start: 4, end: -1});
+            report = ['New my own words', 4, 16];
+            await sleep(80);
+            this.key(KEY.F14, R);
+            await sleep(500);
+            t.check("the user's own selected text is never typed over", await this.textOf('tvIm') === 'New my own words' &&
+                await clipboardGet() === 'New text ', {text: await this.textOf('tvIm'), clip: await clipboardGet()});
+        } finally {
+            im.disconnect(reportId);
+            im.getSurroundingText = real;
+            await this.clients.tvIm.send({cmd: 'suggest'});
+            await this._live(false);
+        }
+    }
+
+    /** Real Chrome (ext-core-run.sh --chrome): its address bar completes "what" to whatever.test. */
+    async _t_chrome_address_bar(t) {
+        const ready = await waitFor(() => GLib.file_test(`${OUT}/chrome-ready`, GLib.FileTest.EXISTS), 25000, 50);
+        const win = global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class() === 'google-chrome');
+        t.check('Chrome started', !!ready && !!win);
+        const im = Main.inputMethod;
+        const bar = () => im.getSurroundingText();
+        const open = async () => {
+            await this._sanitize(); // a starting window can leave the overview open
+            // Chrome does not report an emptied bar: that it was empty shows in the result instead
+            const focused = () => global.display.focus_window === win && !!im.currentFocus;
+            for (let i = 0; i < 5; i++) {
+                win.activate(global.get_current_time());
+                await waitFor(() => global.display.focus_window === win, 1000);
+                await sleep(200);
+                this.key(KEY.LEFTCTRL, P);
+                await this.tap(38, 30); // L: the address bar
+                await sleep(150);
+                await this.tap(30, 30); // A
+                this.key(KEY.LEFTCTRL, R);
+                await this.tap(111, 30); // Delete
+                if (await waitFor(focused, 700))
+                    break;
+            }
+            t.check('address bar focused', focused(), {bar: bar(), win: global.display.focus_window?.get_title()});
+            clipboardSet('keep');
+            await sleep(200);
+        };
+        try {
+            await this._live(true);
+            for (const [final, enter] of [['What is the date today?', false], ['What', false], ['What is the date today?', true], ['What', true]]) {
+                await open();
+                const words = final === 'What' ? ['What'] : ['What', 'What is', 'What is the date'];
+                await fakeConfigure({partials: words, queue: [{text: final, delay_ms: 200}]});
+                let completed = false;
+                const id = im.connect('surrounding-text-set', () => (completed ||= /^whatever\.test/i.test(bar()[0] ?? '')));
+                const start = this.key(KEY.F14, P);
+                await sleep(1900);
+                if (enter)
+                    await this.tap(KEY.ENTER, 40);
+                this.key(KEY.F14, R);
+                await sleep(1300);
+                im.disconnect(id);
+                const label = `"${final}"${enter ? ' + Enter' : ''}: `;
+                t.check(label + 'Chrome did suggest', completed);
+                t.check(label + 'typed to the end, nothing copied', !this.states(start).includes('copied') &&
+                    await clipboardGet() === 'keep', {states: this.states(start).slice(-3), bar: bar()});
+                if (enter)
+                    t.check(label + 'searches for the words, not the suggestion', /google\.com/.test(win.get_title()) &&
+                        bar()[0] !== final, {title: win.get_title(), bar: bar()});
+                else
+                    t.check(label + 'only the spoken words are left', bar()[0] === final && bar()[1] === bar()[2], {bar: bar()});
+            }
+        } finally {
+            await this._live(false);
+        }
+    }
+
+    async _t_enter_plain(t) {
+        // Not recording: Enter is untouched. Live typing off: Enter still stops, inserts, sends.
+        await this._focus('tvIm');
+        await this.clients.tvIm.send({cmd: 'clear'});
+        let t0 = nowUs();
+        await this.tap(KEY.ENTER, 40);
+        await sleep(100);
+        const plain = this.enters('tvIm', t0);
+        t.check('idle: Enter goes straight to the app', plain.length === 1 && (plain[0].t_us - t0) / 1000 < 40);
+        // a command is not a message: Enter keeps its normal meaning while one is recorded
+        await fakeConfigure({queue: [{text: 'cmd'}]});
+        t0 = this.key(KEY.F15, P);
+        await waitFor(() => this.m._trigger.state === 'holding', 2000);
+        t.check('command mode: Enter not taken', !this.enterGrabbed());
+        await this.tap(KEY.ESC, 40);
+        this.key(KEY.F15, R);
+        await sleep(150);
+        await this.clients.tvIm.send({cmd: 'clear'});
+        await fakeConfigure({queue: [{text: 'typed at the end', delay_ms: 250}]});
+        t0 = this.key(KEY.F14, P);
+        await waitFor(() => this.m._trigger.state === 'holding', 2000);
+        await sleep(100);
+        await this.tap(KEY.ENTER, 40);
+        await sleep(800);
+        this.key(KEY.F14, R);
+        t.check('live typing off: text, then one Enter', await this.textOf('tvIm') === 'typed at the end\n' &&
+            this.enters('tvIm', t0).length === 1, {text: await this.textOf('tvIm')});
+        t.check('Enter given back', !this.enterGrabbed());
     }
 
     async _t_hold_dictate_im(t) {
@@ -2668,7 +3080,7 @@ export class Runner {
         const liveHandlers = liveHandlersAll.filter(isCore);
         const liveJs = inst.rec.jsHandlers.filter(h => !!h.obj._signalConnections?.[h.id]);
         const watching = [...inst.rec.watches.values()].filter(v => v === 'watching').length;
-        const regrab = ACCELS.concat(['Escape']).map(a => {
+        const regrab = ACCELS.concat(['Escape', 'Return', 'KP_Enter']).map(a => {
             const action = global.display.grab_accelerator(a, GRAB_FLAGS);
             if (action !== Meta.KeyBindingAction.NONE)
                 global.display.ungrab_accelerator(action);
@@ -2694,7 +3106,7 @@ export class Runner {
             virtual_keyboards: this._virtualKeyboards(),
             indicator_in_panel: !!panel,
         };
-        t.check(`cycle ${cycle}: no grabs left (8 side-button variants + Escape re-grabbable)`, busy.length === 0 && allowed.length === 0, detail);
+        t.check(`cycle ${cycle}: no grabs left (8 side-button variants, Escape and Enter re-grabbable)`, busy.length === 0 && allowed.length === 0, detail);
         t.check(`cycle ${cycle}: virtual keyboard disposed`, detail.virtual_keyboards === this.baseKeyboards - 1, {kbds: detail.virtual_keyboards, base: this.baseKeyboards});
         t.check(`cycle ${cycle}: no ext-core timers left`, liveSources.length === 0, {live: detail.live_sources, created: detail.sources_created_by_core});
         t.check(`cycle ${cycle}: no ext-core signal handlers / bus watches left`, liveHandlers.length === 0 && liveJs.length === 0 && watching === 0,

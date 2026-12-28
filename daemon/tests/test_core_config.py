@@ -15,7 +15,7 @@ def test_contract_defaults(monkeypatch, tmp_path):
     assert dataclasses.asdict(cfg.stt) == {
         "model": "MAI-Transcribe-2-Streaming", "language": "en", "fallback_model": "gpt-live-transcribe",
         "fallback_http_model": "gpt-4o-mini-transcribe", "ping_s": 20.0, "rotate_before_expiry_s": 300.0,
-        "clean_dictation": True}
+        "clean_dictation": True, "live_typing": False}
     assert dataclasses.asdict(cfg.polish) == {
         "model": "gpt-5.6-luna", "fallback_model": "", "command_model": "gpt-5.6-luna",
         "first_token_timeout_s": 1.5, "total_timeout_s": 3.0,

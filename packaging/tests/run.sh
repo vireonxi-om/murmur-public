@@ -226,8 +226,8 @@ check "unit: systemd-analyze verify, no warnings" analyze_verify "$T" "$U"
 plant "$APP" json random argparse asyncio logging tempfile
 plant "$Hm" json random argparse asyncio logging tempfile
 read -r -a EXEC <<<"$(sed -n 's/^ExecStart=//p' "$U")"
-check "service command from its WorkingDirectory ignores planted modules" bash -c "out=\$(cd '$APP' && env -i HOME='$Hm' PATH=/usr/bin:/bin ${EXEC[*]} --version) && test \"\$out\" = 'murmurd 0.1.0' && ! test -e '$APP/../shadowed'"
-check "service command from HOME ignores planted modules" bash -c "out=\$(cd '$Hm' && env -i HOME='$Hm' PATH=/usr/bin:/bin ${EXEC[*]} --version) && test \"\$out\" = 'murmurd 0.1.0' && ! test -e '$Hm/../shadowed'"
+check "service command from its WorkingDirectory ignores planted modules" bash -c "out=\$(cd '$APP' && env -i HOME='$Hm' PATH=/usr/bin:/bin ${EXEC[*]} --version) && test \"\$out\" = 'murmurd 0.2.0' && ! test -e '$APP/../shadowed'"
+check "service command from HOME ignores planted modules" bash -c "out=\$(cd '$Hm' && env -i HOME='$Hm' PATH=/usr/bin:/bin ${EXEC[*]} --version) && test \"\$out\" = 'murmurd 0.2.0' && ! test -e '$Hm/../shadowed'"
 check "control: without -P the planted modules are imported" bash -c "! (cd '$APP' && env -i HOME='$Hm' PATH=/usr/bin:/bin '$V/bin/python' -m murmur --version) && test -s '$APP/../shadowed'"
 rm -f "$APP"/{json,random,argparse,asyncio,logging,tempfile}.py "$Hm"/{json,random,argparse,asyncio,logging,tempfile}.py "$APP/../shadowed" "$Hm/../shadowed"
 

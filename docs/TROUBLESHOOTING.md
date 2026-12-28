@@ -195,8 +195,8 @@ clipboard paste even in a password field, so don't dictate there.
 
 ### In a terminal, my dictation became one line
 
-By design: line breaks become spaces and Enter is never pressed, so a dictation can't run a command
-by accident. This works in the terminal apps Murmur recognizes (GNOME Terminal, Ptyxis, Console,
+By design: line breaks become spaces and Murmur never presses Enter on its own, so a dictation can't
+run a command by accident. An Enter you press to stop a dictation is still passed on. This works in the terminal apps Murmur recognizes (GNOME Terminal, Ptyxis, Console,
 kitty, Alacritty, WezTerm, foot, Ghostty, Konsole, Tilix, xterm and others, or any app that says it
 is a terminal). A terminal inside another app (VS Code's terminal panel, a web console in a
 browser) gets the text with its line breaks, and there a line break acts like Enter.
@@ -233,6 +233,14 @@ Turn Murmur's extension off: `gnome-extensions disable murmur@local` (or in the 
 Copy and paste on the side buttons stop working while it is off; remove the remap if you leave it
 off. If you can't reach a working desktop, switch to a text console (Ctrl+Alt+F3), log in, and run
 `./uninstall.sh` from the repository folder; then log in to GNOME again.
+
+### The desktop crashes a few seconds after Esc
+
+Fixed in 0.2.0. Up to 0.1.0, cancelling a dictation with Esc could crash GNOME Shell shortly after,
+which ends the whole login session. The kernel log then has a line like
+`gnome-shell[...]: segfault ... in libmozjs-140.so` (`journalctl -k | grep segfault`). Update, then
+log out and back in: the old extension code keeps running until you do. Until then, finish a
+dictation by letting go of the button instead of pressing Esc.
 
 ### Reset Murmur's settings
 

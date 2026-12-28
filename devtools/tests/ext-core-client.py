@@ -154,6 +154,10 @@ class Gtk4Client(Base):
         win.add_controller(keys)
         win.connect("notify::is-active", lambda w, _p: log("window_active", active=w.is_active()))
         self.secret_copy = False
+        self.suggest = None  # {"text", "delay_ms"}: inline completion like a browser's address bar
+        self.typed = ""
+        if ARGS.kind == "textview":
+            self.buf.connect("changed", self.on_changed)
         self.providers = []
         win.present()
         self.focus_widget.grab_focus()
@@ -179,6 +183,22 @@ class Gtk4Client(Base):
                 log("secret_copied", length=len(sel))
             return True
         return False
+
+    def on_changed(self, _buf):
+        if self.suggest:
+            GLib.timeout_add(self.suggest.get("delay_ms", 0), self.complete)
+
+    def complete(self):
+        text, typed = self.text(), self.typed
+        self.typed = text
+        full = (self.suggest or {}).get("text", "")
+        # only after typing: deleting never brings a suggestion up
+        if len(typed) < len(text) < len(full) and full.lower().startswith(text.lower()):
+            self.buf.insert(self.buf.get_end_iter(), full[len(text):])
+            self.buf.select_range(self.buf.get_iter_at_offset(len(text)), self.buf.get_end_iter())
+            self.typed = full
+            log("suggested", text=self.text())
+        return GLib.SOURCE_REMOVE
 
     def text(self):
         if ARGS.kind == "textview":
@@ -208,6 +228,10 @@ class Gtk4Client(Base):
                 if not c.get("silent"):
                     self.entry.reset_im_context()
             log("ack", id=cid, cmd=cmd, text=self.text())
+        elif cmd == "suggest":
+            self.suggest = {"text": c["text"], "delay_ms": c.get("delay_ms", 0)} if c.get("text") else None
+            self.typed = self.text()
+            log("ack", id=cid, cmd=cmd)
         elif cmd == "blur_editor":
             self.win.set_focus(None)
             log("ack", id=cid, cmd=cmd)

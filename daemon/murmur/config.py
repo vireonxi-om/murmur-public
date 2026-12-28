@@ -51,7 +51,8 @@ class SttConfig:
     fallback_http_model: str = "gpt-4o-mini-transcribe"  # deployments route + api-version
     ping_s: float = 20.0
     rotate_before_expiry_s: float = 300.0
-    clean_dictation: bool = True  # Harbor dictation only. False preserves the raw transcript.
+    live_typing: bool = False  # Stream text directly, reserving the LLM for commands.
+    clean_dictation: bool = True  # Live dictation only. False preserves the raw transcript.
 
 
 @dataclass

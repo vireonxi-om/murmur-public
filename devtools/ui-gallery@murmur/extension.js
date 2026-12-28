@@ -159,7 +159,7 @@ export default class MurmurUiGallery extends Extension {
         };
 
         this._ind.setStatus({
-            version: '0.1.0', ready: true, auth: 'ok', auth_message: '', mic: 'Webcam C270 Mono',
+            version: '0.2.0', ready: true, auth: 'ok', auth_message: '', mic: 'Webcam C270 Mono',
             stt_model: 'MAI-Transcribe-2-Streaming', llm_model: 'gpt-5.6-luna', region: 'South India',
             warm: true, last_total_ms: 812,
         });

@@ -32,6 +32,7 @@ export const SELECTION_TIMEOUT_MS = 250;
 export const IM_COMMIT_MAX_BYTES = 2048;
 // Never restore the clipboard sooner than this after our Ctrl+V: the app may not have read it.
 export const PASTE_READ_MIN_MS = 150;
+const ENTER_SETTLE_MS = 20;
 const SAVE_TIMEOUT_MS = 200;
 // A slow clipboard owner's late answer is still used to restore within this window.
 const LATE_SAVE_MS = 3000;
@@ -768,20 +769,65 @@ export class TextInjector {
             this._imWindows.add(session.win);
         else if (!info.terminal && this._imWindows.has(session.win))
             return 'no-editor';
-        if (session.stream.echo && !this._echoed(im, session.stream.echo))
+        if (session.stream.echo && !this._echoed(im, session.stream.echo, session.stream))
             return 'focus';
         return null;
     }
 
-    _echoed(im, tail) {
+    /**
+     * What surrounds the caret: text before, selected and after; null when unreadable.
+     */
+    _caret(im) {
         try {
             const [sur, cursor, anchor] = im.getSurroundingText();
-            return typeof sur === 'string' && cursor === anchor && Number.isInteger(cursor) &&
-                [...sur].slice(0, cursor).join('').endsWith(tail);
+            if (typeof sur !== 'string' || !Number.isInteger(cursor) || !Number.isInteger(anchor))
+                return null;
+            const chars = [...sur];
+            const from = Math.min(cursor, anchor), to = Math.max(cursor, anchor);
+            return {
+                before: chars.slice(0, from).join(''),
+                selected: chars.slice(from, to).join(''),
+                after: chars.slice(to).join(''),
+            };
         } catch {
             // The input context can disappear between a commit and its echo.
-            return false;
+            return null;
         }
+    }
+
+    /**
+     * Is our text right before the caret? An inline suggestion may follow it: Chrome's address
+     * bar turns "What" into "What[ever.test]" with the added part selected (VERIFIED, Chrome
+     * 159), and the next commit replaces that selection just as typing does. It only counts as a
+     * suggestion when nothing followed the caret at the start (atEnd): a selection of the user's
+     * own text must never be typed over. The first report can be stale, so every later one that
+     * shows text behind a plain caret withdraws atEnd.
+     */
+    _echoed(im, tail, stream) {
+        const caret = this._caret(im);
+        if (!caret?.before.endsWith(tail))
+            return false;
+        if (caret.selected)
+            return stream.atEnd && !caret.after.trim();
+        if (caret.after.trim())
+            stream.atEnd = false;
+        return true;
+    }
+
+    /**
+     * The dictation is complete but a suggestion is still selected behind it: remove it, or Enter
+     * would open the suggestion instead of what the user said.
+     */
+    async dropSuggestion(session) {
+        const {echo, atEnd} = session.stream ?? {};
+        if (!echo || !atEnd || !this.enabled || this.liveBlock(session))
+            return;
+        // Shift+Delete would erase the entry from the browser history.
+        if (!this._caret(Main.inputMethod)?.selected || heldModifiers())
+            return;
+        const collapsed = this._waitSelectionCollapsed();
+        this._keys.chord([Clutter.KEY_Delete]);
+        await collapsed;
     }
 
     // commit() itself has no success flag. Editors that provide surrounding
@@ -809,7 +855,7 @@ export class TextInjector {
                     end('disabled');
             };
             id = im.connect('surrounding-text-set', () => {
-                if (this._echoed(im, tail))
+                if (this._echoed(im, tail, stream))
                     end(null);
             });
             this._waiters.add(cancel);
@@ -829,6 +875,19 @@ export class TextInjector {
         const wait = PASTE_READ_MIN_MS - (GLib.get_monotonic_time() - (this._lastLivePaste ?? 0)) / 1000;
         if (wait > 0)
             await this._sleep(Math.ceil(wait));
+    }
+
+    /** Let the app take our last words before the user's Enter follows them. */
+    async settleBeforeEnter() {
+        const pasted = Math.max(this._lastLivePaste ?? 0, this._pendingRestore?.pastedUs ?? 0);
+        const wait = PASTE_READ_MIN_MS - (GLib.get_monotonic_time() - pasted) / 1000;
+        await this._sleep(Math.ceil(Math.max(ENTER_SETTLE_MS, wait)));
+    }
+
+    /** The field changed under the user's own key: no continuation spacing there. */
+    forgetInsertion(win) {
+        if (win)
+            this._lastByWin.delete(win.get_id());
     }
 
     async copyLive(text) {
@@ -851,6 +910,8 @@ export class TextInjector {
             return null;
         const im = Main.inputMethod;
         const imOk = info.imFocus && !im.hasPreedit();
+        if (!session.stream.written)
+            session.stream.atEnd = !this._caret(im)?.after.trim();
         if (session.stream.clean && !session.stream.written)
             out = this._spaced(out, session.win, imOk, terminal);
         if (imOk && utf8.encode(out).length <= IM_COMMIT_MAX_BYTES)

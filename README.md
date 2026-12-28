@@ -35,6 +35,9 @@ its JavaScript until the next login.
   and labels such as `[laughter]` as you speak. It leaves words like “umbrella” and “I laughed”
   alone. No extra model call is needed. For verbatim input, turn off **Skip fillers**
   in the Murmur menu. The change applies to the next recording.
+- **Suggestions** that an app fills in behind the caret, like Chrome's address bar completing "what",
+  don't stop live typing. Your next words replace them, and Murmur removes one that is still
+  selected at the end, so Enter searches for what you said.
 - **Switching apps, windows or tabs** stops live typing. Keep speaking, then release
   the button. When you see **Copied**, paste the entire dictation with a rear click
   or Ctrl+V. In a terminal, use Ctrl+Shift+V or G-Shift plus a rear click. Any words already
@@ -61,7 +64,12 @@ below apply when using the original backend.
   signals the start of dictation at your configured hold time (1 s by default). Let go to
   finish. A second tick confirms. Clicks paste or copy when you release the button.
 - **Hands-free.** While holding one side button, click the other: recording continues after you let
-  go. Click either side button to finish. Limits: 5 minutes holding, 15 minutes hands-free.
+  go. Press Enter or click either side button to finish. Limits: 5 minutes holding, 15 minutes hands-free.
+- **Enter** stops a dictation and sends it. Recording ends at once, Murmur types the last words
+  still on their way (usually about half a second), then passes your Enter to the app. If the words
+  take longer than 2.5 s, Enter goes through anyway and the full text is copied. Stay in the window
+  until it sends: if you switch away first, Enter is dropped and the full text is copied.
+  Enter in another window, Shift+Enter and Ctrl+Enter are left alone, and AI commands ignore Enter.
 - **Stop** with Esc while recording. Words already typed stay in the editor.
 - **Paused, or any fullscreen window** (a game or a video, but also a browser or terminal you put
   in fullscreen with F11): no dictation. A click still pastes or copies; a hold sends a single
@@ -83,7 +91,8 @@ Where the text goes:
 - Never into password fields, as far as Murmur can tell: it relies on the app reporting the field
   as a password field through GNOME's input method, which Wayland-native GTK and Qt apps do. In an
   app that can't (an X11 app, for example), Murmur can't tell, and pastes as it would anywhere else.
-- In terminals, line breaks become spaces and Enter is never pressed. That covers the terminal
+- In terminals, line breaks become spaces and Murmur never presses Enter on its own; it only passes
+  on an Enter you pressed to stop a dictation. That covers the terminal
   apps Murmur recognizes: GNOME Terminal, Ptyxis, Console, kitty, Alacritty, WezTerm, foot,
   Ghostty, Konsole, Tilix, xterm and others, or any app that says it is a terminal. A terminal
   inside another app (VS Code's terminal panel, a web console in a browser) gets the text with its

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ext-core integration tests in the ISOLATED headless GNOME Shell (devtools/headless-shell.sh).
-#   devtools/tests/ext-core-run.sh [OUT_DIR] [--plan a,b,c] [--keep-stage] [--timeout S]
+#   devtools/tests/ext-core-run.sh [OUT_DIR] [--plan a,b,c] [--keep-stage] [--timeout S] [--chrome]
+#   --chrome: only chrome_address_bar, against the installed Google Chrome (fresh profile, offline)
 # Stages a copy of extension/murmur@local (+ devtools/tests/ext-core-indicator-stub.js as
 # indicator.js when the ext-ui indicator.js does not exist yet), loads it together with the
 # test driver (devtools/tests/ext-core-driver), and starts the clients: testclient.py (GTK4
@@ -10,12 +11,13 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PY=${PY:-$ROOT/.venv/bin/python}
-OUT=""; PLAN=""; KEEP=0; TIMEOUT=360; INDICATOR=auto
+CHROME=0; OUT=""; PLAN=""; KEEP=0; TIMEOUT=360; INDICATOR=auto
 while (($#)); do
     case "$1" in
         --plan) PLAN="$2"; shift 2 ;;
         --keep-stage) KEEP=1; shift ;;
         --timeout) TIMEOUT="$2"; shift 2 ;;
+        --chrome) CHROME=1; shift ;;
         --stub-indicator) INDICATOR=stub; shift ;;
         *) OUT="$1"; shift ;;
     esac
@@ -37,7 +39,11 @@ else
 fi
 CL="$PY $ROOT/devtools/tests/ext-core-client.py"
 NOIM="GTK_IM_MODULE=gtk-im-context-simple"
-ENVS=()
+ENVS=(); EXTRA=()
+if [[ $CHROME == 1 ]]; then
+    PLAN=chrome_address_bar; rm -f "$OUT/chrome-ready"
+    EXTRA+=(--client "$PY $ROOT/devtools/tests/chrome-client.py")
+fi
 [[ -n $PLAN ]] && ENVS+=(--env "MURMUR_EXTCORE_PLAN=$PLAN")
 "$ROOT/devtools/headless-shell.sh" \
     --ext "$ROOT/devtools/tests/ext-core-driver" --ext "$STAGE/murmur@local" \
@@ -48,7 +54,7 @@ ENVS=()
     --client "$CL --kind terminal --name term-im --title 'Murmur Terminal IM'" \
     --client "$NOIM $CL --kind terminal --name term-noim --title 'Murmur Terminal noIM' --app-id org.gnome.Ptyxis" \
     --client "$CL --kind password --name pw --title 'Murmur Password'" \
-    --client "$PY $ROOT/devtools/fake-daemon.py --log '$OUT/fake-daemon.jsonl'"
+    --client "$PY $ROOT/devtools/fake-daemon.py --log '$OUT/fake-daemon.jsonl'" "${EXTRA[@]}"
 RC=$?
 echo "harness exit $RC; results in $OUT"
 if [[ -f "$OUT/ext-core-results.json" ]]; then

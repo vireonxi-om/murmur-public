@@ -597,10 +597,14 @@ class MurmurCore:
         if hasattr(self.audio, "description"):
             self.audio.description = self._mic_desc
 
+    @property
+    def _live_typing(self) -> bool:
+        return self.cfg.azure.auth == "harbor" or self.cfg.stt.live_typing
+
     def get_status(self) -> dict[str, Any]:
         stt_model = getattr(self.stt, "active_model", None) or self.cfg.stt.model
-        harbor = self.cfg.azure.auth == "harbor"
-        llm = self.cfg.polish.command_model if harbor else self.cfg.polish.model
+        live = self._live_typing
+        llm = self.cfg.polish.command_model if live else self.cfg.polish.model
         return {
             "version": __version__,
             "ready": bool(getattr(self.audio, "ok", False) and getattr(self.tokens, "status", "") == "ok"),
@@ -614,8 +618,8 @@ class MurmurCore:
             "warm": self._stt_warm(),
             "last_total_ms": self._last_total_ms,
             "remap_installed": self._remap,
-            "live_typing": harbor,
-            "clean_dictation": harbor and self.cfg.stt.clean_dictation,
+            "live_typing": live,
+            "clean_dictation": live and self.cfg.stt.clean_dictation,
         }
 
     def _refresh_status(self) -> None:
@@ -699,7 +703,7 @@ class MurmurCore:
             log.warning("Arm(%s): duplicate session id ignored", sid)
             return
         s = Session(sid=sid, mode=mode, ctx=dict(ctx or {}), arm_t=time.monotonic())
-        if (mode == "dictate" and self.cfg.azure.auth == "harbor" and self.cfg.stt.clean_dictation
+        if (mode == "dictate" and self._live_typing and self.cfg.stt.clean_dictation
                 and s.ctx.get("clean_dictation") is not False):
             s.cleaner = LiveDictation()
         self._sessions[sid] = s
@@ -951,7 +955,7 @@ class MurmurCore:
 
     async def _recover(self, s: Session) -> None:
         timeout = RECOVER_TIMEOUT_S
-        if self.cfg.azure.auth == "harbor":
+        if self._live_typing:
             timeout = max(timeout, getattr(s.utt, "audio_ms", 0) / 1000 * 1.1 + 15)
         for delay in RECOVER_DELAYS_S:
             await asyncio.sleep(delay)
@@ -974,7 +978,7 @@ class MurmurCore:
                 text = LiveDictation().update(raw, final=True)
                 if not text:
                     return
-            elif self.cfg.azure.auth != "harbor":
+            elif not self._live_typing:
                 raw = raw.strip()
                 try:
                     p = await self.polisher.run("dictate", raw, dict(s.ctx), None, "off")
@@ -1011,7 +1015,7 @@ class MurmurCore:
         budget = getattr(s.utt, "finish_budget_s", None)
         if callable(budget):                    # the STT's own deadline (longer for long dictations)
             self._extend_watchdog(s, budget() + 1.0)
-        live = mode == "dictate" and self.cfg.azure.auth == "harbor"
+        live = mode == "dictate" and self._live_typing
         spec, spec_text = (None, "") if live else self._speculate(s, mode, selection)
         try:
             r = await s.utt.finish()

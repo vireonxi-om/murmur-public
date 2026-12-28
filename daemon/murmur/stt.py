@@ -1082,7 +1082,25 @@ class Utterance:
         pcm = self._slice(self._seg_start, self._buf_len())
         text = ""
         if len(pcm) >= MIN_COMMIT_MS * BYTES_PER_MS:
-            text = await self._e.http_transcribe_long(pcm, timeout=timeout)
+            if self._e.cfg.fallback_http_model:
+                text = await self._e.http_transcribe_long(pcm, timeout=timeout)
+            elif self._e.cfg.live_typing:
+                # Replay separately so a long recovery never holds the foreground socket.
+                engine = SttEngine(self._e.cfg, self._e.azure, self._e.tokens,
+                                   live_url=self._e._live.url)
+                replay = engine.utterance(self.session_id + "-recover")
+                try:
+                    async with asyncio.timeout(timeout):
+                        await engine.start()
+                        await replay.begin()
+                        replay.feed(pcm)
+                        await asyncio.sleep(len(pcm) / (1000 * BYTES_PER_MS))
+                        text = (await replay.finish()).text
+                finally:
+                    await replay.cancel()
+                    await engine.close()
+            else:
+                raise SttError("stt", "no recovery model configured")
         return " ".join(s for s in self._segments + [text] if s).strip()
 
     @property
@@ -1383,7 +1401,7 @@ class Utterance:
                     if seg_ms < MIN_COMMIT_MS:
                         if sent > self._seg_start:
                             await self._clear(conn, sent, bound)
-                        return self._make("", conn.model, conn.kind != "mai")
+                        return self._make("", conn.model, conn.model != e.cfg.model)
                     try:
                         await conn.send({"type": "input_audio_buffer.commit"})
                     except _ConnLost as x:
@@ -1420,7 +1438,7 @@ class Utterance:
                         cur = acc.get(committed_id or bound or "", ["", ""])
                         if speculative_ok and cur[0].strip() and now < final_deadline:
                             e._mark_dead(committed_id or bound)
-                            return self._make(cur[0].strip(), conn.model, True)
+                            return self._make(cur[0].strip(), conn.model, conn.model != e.cfg.model)
                         if not acked:
                             e.stats["dead_sockets"] += 1
                             raise _Retry(SttError("network", f"{conn.model}: commit not acknowledged"))
@@ -1493,7 +1511,7 @@ class Utterance:
                     e._note_success(conn.kind)
                     t = msg.get("transcript")
                     text = t.strip() if isinstance(t, str) else ""
-                    return self._make(text, conn.model, conn.kind != "mai")
+                    return self._make(text, conn.model, conn.model != e.cfg.model)
                 elif typ == "conversation.item.input_audio_transcription.failed":
                     if mid and mid not in (committed_id, bound):
                         continue
@@ -1505,7 +1523,7 @@ class Utterance:
                     err = err if isinstance(err, dict) else {"message": str(err)}
                     code = str(err.get("code") or "")
                     if code == "input_audio_buffer_commit_empty":
-                        return self._make("", conn.model, conn.kind != "mai")
+                        return self._make("", conn.model, conn.model != e.cfg.model)
                     raise _Retry(SttError("stt", f"{conn.model}: server error {code or '?'}", service=True))
         finally:
             conn.detach(self._inbox)

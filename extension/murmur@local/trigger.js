@@ -14,6 +14,8 @@
 //   HOLDING --other side--> LOCKED (hands-free); LOCKED --press either side--> Finish --> IDLE*
 //   HOLDING/LOCKED --Esc--> Cancel --> IDLE (LOCKED longer than escConfirmAfterMs: the first Esc
 //     only asks "Esc again to discard"; a second Esc within ESC_CONFIRM_MS cancels)
+//   HOLDING/LOCKED --Enter in the dictation's window--> Finish --> IDLE*. That Enter is kept back
+//     until the last words are typed, then handed to the app once (extension.js _passEnter).
 //   Live HOLDING observes the physical release even across a modifier or modal change.
 //   Without that observer, end a press after 2 watchdog ticks of changed modifiers. Mutter
 //     can match its release against a different variant and never report it.
@@ -58,6 +60,13 @@ export const HANDS_FREE_CAP_MS = 15 * 60 * 1000;
 const WATCHDOG_MS = 100;
 const PROGRESS_MS = 33;
 const ESCAPE_RELEASE_GRACE_MS = 1500;
+// Plain Enter only: Shift+Enter (new line) and Ctrl+Enter go straight to the app.
+const ENTER_KEYS = Object.freeze([
+    {accel: 'Return', keyval: Clutter.KEY_Return},
+    {accel: 'KP_Enter', keyval: Clutter.KEY_KP_Enter},
+]);
+// Our injected Enter comes back through the input thread: stay ungrabbed until it has passed.
+const ENTER_PASS_MS = 60;
 // Hands-free recordings longer than this need a second Esc (product-spec 3.5) ...
 export const ESC_CONFIRM_AFTER_MS = 10 * 1000;
 // ... within this long after the first one.
@@ -115,6 +124,11 @@ export class Trigger {
         this._escapeHeld = false;
         this._escapeTimer = 0;
         this._escapeHandler = null;
+        this._enter = new Map(); // action -> {name, accel, keyval}, only while Enter is ours
+        this._enterHeld = false;
+        this._enterTimer = 0;
+        this._enterOwed = null; // {press, keyval, send}: the user's Enter, not in the app yet
+        this._enterPassing = 0; // timer: our injected Enter is on its way
         this._popupAllowed = false;
         this._pendingChords = new Map();
         // side-button events that cannot have changed the focused field (hold presses, lock and
@@ -143,6 +157,7 @@ export class Trigger {
         const accels = [...this._actions.values()].map(a => a.accel);
         if (this._escape)
             accels.push('Escape');
+        accels.push(...[...this._enter.values()].map(e => e.accel));
         return accels;
     }
 
@@ -154,6 +169,8 @@ export class Trigger {
                 (_display, action) => this._dispatch(action, true)),
             global.display.connect('accelerator-deactivated',
                 (_display, action) => this._dispatch(action, false)),
+            // Enter belongs to Murmur only in the window being dictated into.
+            global.display.connect('notify::focus-window', () => this._updateEnterGrab()),
         ];
         this._settingsIds = ['changed::dictate-key', 'changed::command-key'].map(
             signal => this._settings.connect(signal, () => this.regrab()));
@@ -183,6 +200,12 @@ export class Trigger {
         this._escapeHeld = false;
         this._escapeHandler = null;
         this._ungrabEscape();
+        this._enterTimer = 0;
+        this._enterHeld = false;
+        this._enterOwed?.send?.();
+        this._enterOwed = null;
+        this._enterPassing = 0;
+        this._ungrabEnter();
         this._ungrabAll();
         this._popupAllowed = false;
     }
@@ -302,7 +325,113 @@ export class Trigger {
             this._grabEscape();
         else if (!this._escapeHeld)
             this._ungrabEscape();
+        this._updateEnterGrab();
         this._syncActionModes();
+    }
+
+    _grabEnter() {
+        if (this._enter.size)
+            return;
+        for (const {accel, keyval} of ENTER_KEYS) {
+            const action = global.display.grab_accelerator(accel, GRAB_FLAGS);
+            if (action === Meta.KeyBindingAction.NONE) {
+                // Enter then reaches the app as usual; a side button still stops the recording.
+                console.warn(`murmur: could not grab ${accel}`);
+                continue;
+            }
+            const name = Meta.external_binding_name_for_action(action);
+            // Not in the overview, a menu or a dialog: Enter keeps its own meaning there.
+            Main.wm.allowKeybinding(name, Shell.ActionMode.NORMAL);
+            this._enter.set(action, {name, accel, keyval});
+        }
+    }
+
+    _ungrabEnter() {
+        for (const [action, {name}] of this._enter) {
+            global.display.ungrab_accelerator(action);
+            Main.wm.allowKeybinding(name, Shell.ActionMode.NONE);
+        }
+        this._enter.clear();
+    }
+
+    /**
+     * Enter is grabbed while recording with the dictation's window focused, until the release of
+     * an Enter we took (its autorepeat must not reach the app) and until that Enter was passed on
+     * (an impatient second tap must not send the text before its last words).
+     */
+    _updateEnterGrab() {
+        if (this._enterPassing)
+            return;
+        const recording = this._state === State.HOLDING || this._state === State.LOCKED;
+        const press = recording ? this._press : this._enterOwed?.press;
+        if (this._enterHeld || (press && this._safeDelegate('takesEnter', press)))
+            this._grabEnter();
+        else
+            this._ungrabEnter();
+    }
+
+    _onEnterDown(keyval) {
+        this._enterHeld = true;
+        this._enterTimer = this._clear(this._enterTimer);
+        // If the release is ever lost, give the key back anyway.
+        this._enterTimer = this._timeout(ESCAPE_RELEASE_GRACE_MS, () => this._onEnterUp());
+        if (this._state !== State.HOLDING && this._state !== State.LOCKED)
+            return; // another tap while the first one is still owed to the app
+        // Two dictations stopped by Enter in quick succession are sent together, by one Enter.
+        this._enterOwed?.send?.();
+        this._enterOwed = {press: this._press, keyval, send: null};
+        this._finishRecording('enter');
+    }
+
+    _onEnterUp() {
+        this._enterTimer = this._clear(this._enterTimer);
+        this._enterTimer = this._afterDispatch(() => {
+            this._enterTimer = 0;
+            this._enterHeld = false;
+            this._sendEnter();
+            this._updateEnterGrab();
+        });
+    }
+
+    /**
+     * The dictation is in the app: pass the user's Enter on, once. Waits for the physical key to
+     * come up, because Mutter drops a press of a key that another keyboard already holds down.
+     *
+     * @param {Press} press the recording that the Enter stopped
+     * @param {boolean} deliver false: the target is gone, forget the Enter
+     * @returns {Promise<void>} resolves when the key was injected or forgotten
+     */
+    releaseEnter(press, deliver) {
+        const owed = this._enterOwed;
+        if (owed?.press !== press)
+            return Promise.resolve();
+        if (!deliver) {
+            this._enterOwed = null;
+            this._updateEnterGrab();
+            return Promise.resolve();
+        }
+        return new Promise(resolve => {
+            owed.send = resolve;
+            this._sendEnter();
+        });
+    }
+
+    _sendEnter() {
+        const owed = this._enterOwed;
+        if (!owed?.send || this._enterHeld)
+            return;
+        this._enterOwed = null;
+        if (this._safeDelegate('takesEnter', owed.press)) {
+            this._ungrabEnter(); // our own grab would swallow the injected key
+            this._enterPassing = this._timeout(ENTER_PASS_MS, () => {
+                this._enterPassing = 0;
+                this._updateEnterGrab(); // a recording may have started meanwhile
+            });
+            this._keys.chord([owed.keyval]);
+        } else {
+            this._updateEnterGrab();
+        }
+        owed.send();
     }
 
     // ------------------------------------------------------------------ timers
@@ -319,6 +448,15 @@ export class Trigger {
         });
         this._timers.add(id);
         return id;
+    }
+
+    /**
+     * Run fn once Mutter is done with the current key event. A key's own release handler must
+     * never ungrab that key: Mutter still uses the binding when the handler returns, and freeing
+     * it there corrupts memory and can crash the whole session.
+     */
+    _afterDispatch(fn) {
+        return this._timeout(0, fn);
     }
 
     /** fn returns true to keep running */
@@ -355,6 +493,11 @@ export class Trigger {
     _dispatch(action, down) {
         if (this._escape && action === this._escape.action) {
             this._guarded(null, down, () => (down ? this._onEscapeDown() : this._onEscapeUp()));
+            return;
+        }
+        const enter = this._enter.get(action);
+        if (enter) {
+            this._guarded(null, down, () => (down ? this._onEnterDown(enter.keyval) : this._onEnterUp()));
             return;
         }
         const grab = this._actions.get(action);
@@ -833,14 +976,18 @@ export class Trigger {
         this._clearPressTimers(press);
         this._press = null;
         this._state = State.IDLE;
+        this._updateEnterGrab();
         this._syncActionModes();
         this._safeDelegate('escaped', press);
     }
 
     _onEscapeUp() {
-        this._escapeHeld = false;
         this._escapeTimer = this._clear(this._escapeTimer);
-        this._updateEscapeGrab();
+        this._escapeTimer = this._afterDispatch(() => {
+            this._escapeTimer = 0;
+            this._escapeHeld = false;
+            this._updateEscapeGrab();
+        });
     }
 
     /** disable()/regrab(): end an active press through the delegate. */
